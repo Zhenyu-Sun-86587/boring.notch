@@ -91,6 +91,7 @@ func makeNotchHostingView<Content: View>(rootView: Content) -> NotchHostingConta
     private var viewport: CGSize = .zero
     private var ticket: UInt = 0
     private var settled = false
+    private var contracting = false
     private weak var window: NSWindow?
     private var pending: DispatchWorkItem?
 
@@ -104,6 +105,7 @@ func makeNotchHostingView<Content: View>(rootView: Content) -> NotchHostingConta
     func begin(_ target: CGSize) -> UInt {
         guard target.width.isFinite, target.height.isFinite, target.width > 0, target.height > 0 else { return ticket }
         if self.target != target {
+            contracting = self.target.map { target.width <= $0.width && target.height <= $0.height } ?? false
             self.target = target
             ticket &+= 1
             settled = false
@@ -117,6 +119,7 @@ func makeNotchHostingView<Content: View>(rootView: Content) -> NotchHostingConta
         schedule()
     }
     func attach(_ window: NSWindow, viewport: CGSize) {
+        if self.window !== window { contracting = false }
         let changed = self.window !== window || self.viewport != viewport
         self.window = window
         self.viewport = viewport
@@ -137,13 +140,17 @@ func makeNotchHostingView<Content: View>(rootView: Content) -> NotchHostingConta
             guard let self, let window, self.window === window, self.ticket == expected,
                   let screen = window.screen else { return }
             self.pending = nil
+            // A contraction already fits inside the current native bounds. Growing
+            // to the wide canvas first wastes a backing-store resize on every close.
+            let current = window.frame
+            let fits = target.width <= current.width + 0.5 && target.height <= current.height + 0.5
+            if !self.settled && self.contracting && fits { return }
             let size = self.settled ? target : self.viewport
             let scale = max(1, screen.backingScaleFactor)
             func aligned(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
             let frame = NSRect(x: aligned(screen.frame.midX - size.width / 2),
                                y: aligned(screen.frame.maxY - size.height),
                                width: aligned(size.width), height: aligned(size.height))
-            let current = window.frame
             if abs(current.minX - frame.minX) > 0.5 || abs(current.minY - frame.minY) > 0.5
                 || abs(current.width - frame.width) > 0.5 || abs(current.height - frame.height) > 0.5 {
                 window.setFrame(frame, display: false)

@@ -90,6 +90,8 @@ private struct ComponentPage: View {
         else { ComponentPage(tab: .home, payload: state.payload) }
     }
     var body: some View {
+        let isDrawer = coordinator.currentView == .hermes || coordinator.currentView == .clipboard
+        let motion = WorkspaceDrawerMotion(enabled: true, speed: 1)
         VStack(alignment: .leading, spacing: 8) {
             BoringHeader()
                 .frame(height: 38)
@@ -98,7 +100,14 @@ private struct ComponentPage: View {
             VStack { page(coordinator.currentView) }
                 .transition(.identity)
             #else
-            IslandPageContainer(selection: coordinator.currentView) { page($0) }
+            IslandPageContainer(selection: coordinator.currentView) { tab in
+                if tab == .hermes || tab == .clipboard {
+                    page(tab).modifier(WorkspaceDrawerLayout(width: state.size.width - 48))
+                } else {
+                    page(tab)
+                }
+            }
+            .transition(isDrawer ? motion.page : .identity)
             #endif
         }
         .padding(.horizontal, 24)
@@ -108,7 +117,11 @@ private struct ComponentPage: View {
             windowEnvelopeSize: CGSize(width: 952, height: 572), shadowPadding: 20,
             topCornerRadius: 19, bottomCornerRadius: 24, shadowOpacity: 0.7) { _ in EmptyView() })
         .background(ComponentMarker(name: "shell"))
+        #if BASELINE
         .animation(.spring(response: 0.42, dampingFraction: 0.8), value: state.size)
+        #else
+        .animation(isDrawer ? motion.shell(open: true) : .spring(response: 0.42, dampingFraction: 0.8), value: state.size)
+        #endif
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environmentObject(vm)
         .environment(\.colorScheme, .dark)

@@ -15,6 +15,7 @@ import SwiftUIIntrospect
 
 @MainActor
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var vm: BoringViewModel
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @ObservedObject var musicManager = MusicManager.shared
@@ -128,19 +129,17 @@ struct ContentView: View {
         return items
     }
 
-    /// A notification is a glance, not a workspace — it doesn't need the full
-    /// height the home/shelf tabs are sized for, and stretching to fill it
-    /// just surrounds two lines of text with empty black.
-    /// nil means "size to content".
-    ///
-    /// Compact mode must use nil: this frame bounds hit-testing as well as
-    /// layout, so any value shorter than the content leaves the transport
-    /// row outside the hover region — moving toward the buttons registered
-    /// as a hover-exit and closed the notch. The compact panel's height is
-    /// controlled by its own internal padding instead, which is the honest
-    /// lever anyway.
+    private var workspaceSelected: Bool {
+        coordinator.currentView == .hermes || coordinator.currentView == .clipboard
+    }
+
     private var workspaceIsOpen: Bool {
-        vm.notchState == .open && (coordinator.currentView == .hermes || coordinator.currentView == .clipboard)
+        vm.notchState == .open && workspaceSelected
+    }
+
+    private var drawerMotion: WorkspaceDrawerMotion {
+        WorkspaceDrawerMotion(enabled: Defaults[.enableOpeningAnimation] && !reduceMotion,
+                              speed: Defaults[.animationSpeedMultiplier])
     }
 
     private enum OpenedPage: Hashable {
@@ -269,6 +268,12 @@ struct ContentView: View {
     var body: some View {
         @Bindable var dropInteraction = vm.dropInteraction
 
+        let target = workspaceSurfaceTarget
+        let motion = drawerMotion
+        let open = vm.notchState == .open
+        let shellAnimation = workspaceSelected ? motion.shell(open: open)
+            : (open ? StandardAnimations.open : StandardAnimations.close)
+
         // Calculate scale based on gesture progress only
         let gestureScale: CGFloat = {
             guard gestureProgress != 0 else { return 1.0 }
@@ -278,7 +283,7 @@ struct ContentView: View {
 
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
-                let mainLayout = NotchLayout()
+                let mainLayout = notchLayout(surfaceWidth: target.width, motion: motion)
                     .frame(alignment: .top)
                     .fixedSize(horizontal: vm.notchState == .closed,
                                vertical: vm.notchState == .closed || nativeCompactIsOpen)
@@ -296,8 +301,8 @@ struct ContentView: View {
                     )
                     .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
                     .modifier(WorkspaceSurfaceFrame(
-                        presentationSize: workspaceSurfaceTarget,
-                        contentSize: workspaceSurfaceTarget,
+                        presentationSize: target,
+                        contentSize: target,
                         enabled: true,
                         nativeWindowSize: windowSize,
                         windowEnvelopeSize: IslandViewportLayout.size(screenUUID: vm.screenUUID),
@@ -326,8 +331,8 @@ struct ContentView: View {
                 mainLayout
                     .conditionalModifier(true) { view in
                         return view
-                            .animation(vm.notchState == .open ? StandardAnimations.open : StandardAnimations.close,
-                                value: WorkspaceSurfaceAnimationKey(size: workspaceSurfaceTarget, open: vm.notchState == .open,
+                            .animation(shellAnimation,
+                                value: WorkspaceSurfaceAnimationKey(size: target, open: open,
                                     shadow: (vm.notchState == .open || isHovering) && Defaults[.enableShadow]))
                             .animation(.smooth, value: gestureProgress)
                             // Outermost on purpose: it only fires when the
@@ -477,8 +482,8 @@ struct ContentView: View {
                 }
             }
         }
-        .modifier(IslandFittedWindow(size: CGSize(width: workspaceSurfaceTarget.width * gestureScale + 24,
-            height: workspaceSurfaceTarget.height * gestureScale + max(shadowPadding, vm.chinHeight + 8))))
+        .modifier(IslandFittedWindow(size: CGSize(width: target.width * gestureScale + 24,
+            height: target.height * gestureScale + max(shadowPadding, vm.chinHeight + 8))))
     }
 
     private func syncClipboardVisibility() {
@@ -509,12 +514,6 @@ struct ContentView: View {
         return CGSize(width: computedChinWidth + 8, height: displayClosedNotchHeight)
     }
 
-    private var openedBodyTransition: AnyTransition {
-        // The continuous shell provides the reveal. A second opacity/scale transition creates
-        // overlapping pages and a separate shadow when their heights differ.
-        .identity
-    }
-
     private func updateIslandSize() {
         guard vm.notchState == .open else { return }
         let size = coordinator.currentView == .hermes
@@ -524,7 +523,8 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    func NotchLayout() -> some View {
+    private func notchLayout(surfaceWidth: CGFloat, motion: WorkspaceDrawerMotion) -> some View {
+        let drawerWidth = max(1, surfaceWidth - 2 * (openedInsets.top + 12))
         @Bindable var dropInteraction = vm.dropInteraction
 
         VStack(alignment: .leading) {
@@ -671,9 +671,9 @@ struct ContentView: View {
                             NotificationExpandedView(notification: notification)
                         }
                     case .tab(.clipboard):
-                        ClipboardDrawer()
+                        ClipboardDrawer().modifier(WorkspaceDrawerLayout(width: drawerWidth))
                     case .tab(.hermes):
-                        HermesDrawer()
+                        HermesDrawer().modifier(WorkspaceDrawerLayout(width: drawerWidth))
                     case .compact:
                         // Player only — no tab switching, so currentView is
                         // ignored here rather than offering a shelf the
@@ -705,7 +705,7 @@ struct ContentView: View {
                         )
                     }
                 }
-                .transition(openedBodyTransition)
+                .transition(workspaceSelected ? motion.page : .identity)
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)
                 .opacity(gestureProgress != 0 ? 1.0 - min(abs(gestureProgress) * 0.1, 0.3) : 1.0)

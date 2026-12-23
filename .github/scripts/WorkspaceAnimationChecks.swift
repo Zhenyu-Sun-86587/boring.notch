@@ -90,6 +90,7 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
     var measurementChanges = 0
     var intrinsicSamples: [(phase: String, contentKind: Int?, size: CGSize)] = []
     var snapshotLayoutChanges = 0
+    var drawerWidths: [String: [CGFloat]] = [:]
     func record(frames: [String: CGRect]) {
         guard let window, let shell = frames["shell"], let content = frames["content"] else { return }
         let center = window.frame.minX + shell.midX
@@ -111,6 +112,9 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
         if contentView?.window !== window, let root = window.contentView { contentView = marker(named: "content", in: root) }
         if let root = window.contentView, let intrinsic = marker(named: "intrinsic", in: root) {
             intrinsicSamples.append((phase: phase, contentKind: (intrinsic as? FrameReader.Marker)?.contentKind, size: intrinsic.bounds.size))
+        }
+        if let root = window.contentView, let drawer = marker(named: "drawer", in: root) {
+            drawerWidths[phase, default: []].append(drawer.bounds.width)
         }
         guard let shellView, let contentView,
               shellView.window === window, contentView.window === window else { return }
@@ -238,6 +242,7 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     @Published var envelope = CGSize(width: 640, height: 210)
     @Published var layout = CGSize(width: 640, height: 420)
     @Published var enabled = true
+    @Published var animated = true
     @Published var open = false
     @Published var tab = 2
     @Published var rows = 20
@@ -248,12 +253,14 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     @ObservedObject var state: WorkspaceState
     let metrics: WorkspaceMetrics
     var body: some View {
+        let motion = WorkspaceDrawerMotion(enabled: state.animated, speed: 1)
+        let drawer = state.tab == 2 || state.tab == 3
         ZStack(alignment: .top) {
             VStack(spacing: 8) {
               if state.open {
                 HStack { Text("Home   Shelf   Hermes   Clipboard"); Spacer() }.frame(height: 38)
-                Group {
-                    if state.tab == 2 {
+                IslandPageContainer(selection: state.tab) { tab in
+                    if tab == 2 {
                         VStack {
                             ScrollView {
                                 LazyVStack(alignment: .leading) {
@@ -265,7 +272,9 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                             TextField("Prompt fixture", text: .constant(""))
                                 .background(FrameReader(name: "footer", metrics: metrics))
                         }
-                    } else if state.tab == 3 {
+                        .background(FrameReader(name: "drawer", metrics: metrics))
+                        .modifier(WorkspaceDrawerLayout(width: state.target.width))
+                    } else if tab == 3 {
                         VStack {
                             TextField("Search fixture", text: .constant(""))
                             ScrollView {
@@ -276,14 +285,16 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                                 }
                             }
                         }
-                    } else if state.tab == 4 {
+                        .background(FrameReader(name: "drawer", metrics: metrics))
+                        .modifier(WorkspaceDrawerLayout(width: state.target.width))
+                    } else if tab == 4 {
                         VStack { Text("Compact music fixture"); Capsule().fill(.gray).frame(height: 6); Text("⏮  ▶  ⏭") }
                             .frame(width: 336, height: 132)
                     } else {
                         VStack { Text(state.tab == 0 ? "Home fixture" : "Shelf fixture"); Spacer() }
                     }
                 }
-                .transition(.identity)
+                .transition(drawer ? motion.page : .identity)
               } else {
                   Color.gray.opacity(0.2).frame(width: 193, height: 38)
               }
@@ -307,6 +318,8 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                         .background(WorkspaceRequestProbe(size: size, metrics: metrics))
                 })
             .background(FrameReader(name: "shell", metrics: metrics))
+            .animation(drawer ? motion.shell(open: state.open) : .spring(response: 0.42, dampingFraction: 0.8),
+                       value: state.target)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
@@ -327,14 +340,11 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
 @MainActor private func animateWorkspace(_ state: WorkspaceState, metrics: WorkspaceMetrics, phase: String,
                                         size: CGSize, layout: CGSize? = nil, tab: Int? = nil, animated: Bool = true) {
     metrics.phase = phase
-    let animation = size.height > 50 ? Animation.spring(response: 0.42, dampingFraction: 0.8)
-        : Animation.spring(response: 0.45, dampingFraction: 1)
-    withAnimation(animated ? animation : nil) {
-        if let layout { state.layout = layout }
-        if let tab { state.tab = tab }
-        state.open = size.height > 50
-        state.target = size
-    }
+    state.animated = animated
+    if let layout { state.layout = layout }
+    if let tab { state.tab = tab }
+    state.open = size.height > 50
+    state.target = size
 }
 @MainActor private func workspaceTick(_ window: BoringNotchSkyLightWindow, metrics: WorkspaceMetrics, count: Int = 1) async throws {
     for tick in 0..<count {
@@ -364,7 +374,7 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     NSColor(calibratedWhite: 0.88, alpha: 1).setFill()
     NSRect(x: 0, y: 0, width: 1440, height: 1000).fill()
     let directory = URL(fileURLWithPath: path, isDirectory: true)
-    for (row, phase) in ["open-hermes", "wide", "native-tab", "close-complete"].enumerated() {
+    for (row, phase) in ["open-hermes", "wide", "open-clipboard", "paste-close"].enumerated() {
         for (column, tick) in [0, 1, 2, 3].enumerated() {
             guard let image = NSImage(contentsOf: directory.appendingPathComponent("\(phase)-\(tick).png")) else { continue }
             let rectangle = NSRect(x: column * 360 + 5, y: 1000 - row * 250 - 235, width: 350, height: 210)
@@ -423,9 +433,6 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
 
     animateWorkspace(state, metrics: metrics, phase: "open-hermes", size: CGSize(width: 640, height: 420))
     try await workspaceTick(window, metrics: metrics, count: 48)
-    let opening = metrics.samples.filter { $0.phase == "open-hermes" }.map(\.size.height)
-    try requireWorkspace(opening.filter { $0 > 75 && $0 < 425 }.count >= 4,
-        "Visible shell jumped to final height instead of following presentation animation")
     try await assertNativeBounds(window, target: CGSize(width: 640, height: 420))
 
     animateWorkspace(state, metrics: metrics, phase: "clipboard-tab", size: CGSize(width: 640, height: 420),
@@ -436,13 +443,24 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     try await workspaceTick(window, metrics: metrics, count: 40)
     try await assertNativeBounds(window, target: CGSize(width: 920, height: 520))
 
+    animateWorkspace(state, metrics: metrics, phase: "compact-hermes", size: CGSize(width: 640, height: 420),
+                     layout: CGSize(width: 640, height: 420), tab: 2)
+    try await workspaceTick(window, metrics: metrics, count: 36)
+    try await assertNativeBounds(window, target: state.target)
+    animateWorkspace(state, metrics: metrics, phase: "clipboard", size: CGSize(width: 640, height: 420), tab: 3)
+    try await workspaceTick(window, metrics: metrics, count: 12)
+
     // Paste returns keyboard focus synchronously, leaving the shell ordered for the
     // same closing spring. Async helper work must not hide/restore it halfway through.
     window.releaseIslandKeyboard()
     animateWorkspace(state, metrics: metrics, phase: "paste-close", size: CGSize(width: 193, height: 38))
     try await workspaceTick(window, metrics: metrics, count: 48)
+    try await assertNativeBounds(window, target: state.target)
+    animateWorkspace(state, metrics: metrics, phase: "open-clipboard", size: CGSize(width: 640, height: 420), tab: 3)
+    try await workspaceTick(window, metrics: metrics, count: 40)
+    try await assertNativeBounds(window, target: state.target)
     let pasteClosing = metrics.samples.filter { $0.phase == "paste-close" && $0.fromTick }.map(\.size.height)
-    try requireWorkspace(Set(pasteClosing.filter { $0 > 39 && $0 < 519 }.map { Int($0.rounded()) }).count >= 3,
+    try requireWorkspace(Set(pasteClosing.filter { $0 > 39 && $0 < 419 }.map { Int($0.rounded()) }).count >= 3,
         "Paste closing skipped the visible spring: \(pasteClosing.prefix(16))")
     animateWorkspace(state, metrics: metrics, phase: "reopen-before-reverse", size: CGSize(width: 920, height: 520),
                      layout: CGSize(width: 920, height: 520), tab: 2)
@@ -482,6 +500,13 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
         abs($0.size.width - 640) <= 1 && abs($0.size.height - 420) <= 1
     }, "Disabling animation left an inherited transition or intermediate size")
 
+    animateWorkspace(state, metrics: metrics, phase: "no-animation-close", size: CGSize(width: 193, height: 38),
+                     tab: 3, animated: false)
+    try await workspaceTick(window, metrics: metrics, count: 12)
+    try await assertNativeBounds(window, target: state.target)
+    try requireWorkspace(metrics.samples.filter { $0.phase == "no-animation-close" && $0.fromTick }.allSatisfy {
+        abs($0.size.width - 193) <= 1 && abs($0.size.height - 38) <= 1
+    }, "Disabled motion still animated a drawer close")
     animateWorkspace(state, metrics: metrics, phase: "reopen-after-native", size: CGSize(width: 640, height: 420),
                      layout: CGSize(width: 640, height: 420), tab: 2)
     try await workspaceTick(window, metrics: metrics, count: 48)
@@ -497,6 +522,31 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     try requireWorkspace(abs(closed.width - 193) <= 1 && abs(closed.height - 38) <= 1,
         "Closed presentation did not finish at the notch top: actual=\(closed), target=\(state.target), last=\(lastSamples)")
     try await assertNativeBounds(window, target: CGSize(width: 193, height: 38))
+    for phase in ["open-hermes", "open-clipboard"] {
+        let heights = metrics.samples.filter { $0.phase == phase }.map(\.size.height)
+        let intermediate = Set(heights.filter { $0 > 40 && $0 < 419 }.map { Int($0.rounded()) })
+        try requireWorkspace(intermediate.count >= 3 && (heights.max() ?? 0) <= 422,
+                             "Drawer jumped or bounced past its destination during \(phase): \(heights.prefix(18))")
+    }
+    for phase in ["open-hermes", "open-clipboard", "compact-hermes", "wide"] {
+        let widths = metrics.drawerWidths[phase] ?? []
+        let destination: CGFloat = phase == "wide" ? 920 : 640
+        // The previous page can still be attached during the first display cycle.
+        let unexpected = widths.filter { width in
+            if phase == "wide" && abs(width - 640) <= 1 { return false }
+            if phase == "compact-hermes" && abs(width - 920) <= 1 { return false }
+            return abs(width - destination) > 1
+        }
+        try requireWorkspace(widths.count >= 10 && widths.last == destination && unexpected.isEmpty,
+                             "Text reflowed during \(phase): \(widths.prefix(14))")
+    }
+    print("PASS stable line width through Hermes and clipboard expansion and Hermes resizing")
+    if ProcessInfo.processInfo.environment["BORING_FIT_WINDOW"] == "1" {
+        let contractions = metrics.samples.filter { ["paste-close", "native-tab", "close-complete"].contains($0.phase) }
+        try requireWorkspace(contractions.allSatisfy { $0.canvasSize.width <= 665 && $0.canvasSize.height <= 441 },
+                             "Contracting a drawer grew the native window first")
+        print("PASS shrinking from a normal drawer never expands the native window to wide bounds")
+    }
     let settled = window.frameWrites
     let settledMeasurements = metrics.measurementChanges
     try await workspaceTick(window, metrics: metrics, count: 16)

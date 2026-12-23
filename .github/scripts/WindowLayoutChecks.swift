@@ -589,8 +589,10 @@ private struct TabReplacementRoot: View {
     let hosted = window.convertToScreen(host.hostingView.convert(host.hostingView.bounds, to: nil))
     try check(abs(hosted.midX - window.frame.midX) <= 0.5 && abs(hosted.maxY - window.frame.maxY) <= 0.5,
               "Native fit moved the hosting canvas away from the top center")
+    let beforeClosing = window.frameWrites
     let closed = viewport.begin(CGSize(width: 217, height: 58))
     try await pump([window])
+    try check(window.frameWrites == beforeClosing, "Close resized the native window before the spring finished")
     viewport.complete(closed)
     try await pump([window])
     try checkSize(window, CGSize(width: 217, height: 58), "Close no longer exposes the wide transparent rectangle")

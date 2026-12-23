@@ -198,7 +198,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func onScreenLocked(_ notification: Notification) {
-        windowManager.screenLocked()
+        // Never retain a fading conversation or clipboard on the lock screen.
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { windowManager.screenLocked() }
     }
 
     @MainActor

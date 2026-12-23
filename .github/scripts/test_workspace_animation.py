@@ -20,7 +20,7 @@ def main():
     report.parent.mkdir(exist_ok=True)
     sources = [root / "Shared/InteractionDiagnostics.swift", root / "Shared/InteractionDiagnosticContext.swift", root / "boringNotch/Hermes/NotchHostingView.swift", root / "boringNotch/Hermes/IslandWindowBridge.swift",
                root / "boringNotch/Hermes/IslandKeyboardHandoff.swift", root / "boringNotch/Hermes/WorkspaceSurfaceFrame.swift",
-               root / ".github/scripts/WorkspaceAnimationChecks.swift"]
+               root / "boringNotch/Hermes/IslandPageContainer.swift", root / ".github/scripts/WorkspaceAnimationChecks.swift"]
     with tempfile.TemporaryDirectory(prefix="boring-workspace-animation-") as temporary:
         executable = Path(temporary) / "WorkspaceAnimationChecks"
         shape = Path(temporary) / "NotchShape.swift"

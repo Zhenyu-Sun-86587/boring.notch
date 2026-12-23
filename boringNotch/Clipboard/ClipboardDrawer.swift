@@ -90,7 +90,7 @@ struct ClipboardDrawer: View {
                     .coordinateSpace(name: "clipboardViewport")
                     .background {
                         GeometryReader { _ in
-                            ClipboardPointerObserver(rowFrames: rowFrames,
+                            ClipboardPointerObserver(session: store.sessionID, rowFrames: rowFrames,
                                 keyboardRevision: store.keyboardSelectionRevision,
                                 select: { id in store.select(id) }, activate: { id in
                                     guard let record = store.filteredRecords.first(where: { $0.id == id }) else { return }
@@ -199,12 +199,16 @@ private struct ClipboardContentRowFrames: PreferenceKey {
 /// Observe local events without becoming a hit target or stealing the search field's first responder.
 /// A single observer covers the visible list; native context menus and scrolling keep their events.
 private struct ClipboardPointerObserver: NSViewRepresentable {
+    let session: UUID
     let rowFrames: [String: CGRect]
     let keyboardRevision: UInt
     let select: (String) -> Void
     let activate: (String) -> Void
 
     final class ObserverView: NSView {
+        var session: UUID? {
+            didSet { if session != oldValue { pointerActivation.cancel() } }
+        }
         var rowFrames: [String: CGRect] = [:]
         var select: ((String) -> Void)?
         var activate: ((String) -> Void)?
@@ -249,7 +253,11 @@ private struct ClipboardPointerObserver: NSViewRepresentable {
         }
 
         private func handle(_ event: NSEvent) -> Bool {
-            guard let window, event.window === window, window.isVisible, !isHiddenOrHasHiddenAncestor else { return false }
+            // A retiring page can still have an AppKit monitor during its short fade.
+            // SwiftUI hit testing alone cannot disable that local monitor.
+            guard let window, event.window === window, window.isVisible, !isHiddenOrHasHiddenAncestor,
+                  ClipboardPresentation.shared.sessionPresented, session == ClipboardStore.shared.sessionID,
+                  BoringViewCoordinator.shared.currentView == .clipboard else { return false }
             let point = convert(event.locationInWindow, from: nil)
             if event.type == .scrollWheel || event.type == .rightMouseDown {
                 pointerActivation.cancelActivation()
@@ -293,7 +301,9 @@ private struct ClipboardPointerObserver: NSViewRepresentable {
             if let contentView = window.contentView {
                 let hitPoint = contentView.superview?.convert(event.locationInWindow, from: nil)
                     ?? event.locationInWindow
-                var hit = contentView.hitTest(hitPoint)
+                // A fixed-width drawer can extend beyond the expanding shell's clip.
+                guard let target = contentView.hitTest(hitPoint) else { return nil }
+                var hit: NSView? = target
                 while let view = hit {
                     if view is NSScroller { return nil }
                     hit = view.superview
@@ -310,6 +320,7 @@ private struct ClipboardPointerObserver: NSViewRepresentable {
 
     func makeNSView(context: Context) -> ObserverView { ObserverView(frame: .zero) }
     func updateNSView(_ view: ObserverView, context: Context) {
+        view.session = session
         view.receive(rowFrames: rowFrames, keyboardRevision: keyboardRevision, select: select, activate: activate)
     }
     static func dismantleNSView(_ view: ObserverView, coordinator: ()) { view.stopMonitoring() }

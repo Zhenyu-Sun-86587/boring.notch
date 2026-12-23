@@ -21,7 +21,7 @@ class BoringNotchSkyLightWindow: NSPanel {
 }
 @MainActor final class ClipboardPresentation: ObservableObject {
     static let shared = ClipboardPresentation()
-    let sessionPresented = false
+    var sessionPresented = false
     let keyboardTargetReady = false
 }
 @MainActor final class ClipboardStore: ObservableObject {
@@ -55,6 +55,34 @@ class BoringNotchSkyLightWindow: NSPanel {
 }
 
 @main private enum DrawerScrollChecks {
+    @MainActor private static func checkSessionChanges(in window: NSPanel, store: ClipboardStore) {
+        // Direct calls only. Do not send events to AppKit or interact with any user window.
+        let observer = ClipboardPointerObserver.ObserverView(frame: NSRect(x: 20, y: 20, width: 100, height: 100))
+        window.contentView!.addSubview(observer)
+        observer.session = store.sessionID
+        var activations = 0
+        observer.receive(rowFrames: ["test": observer.bounds], keyboardRevision: 1,
+                         select: { _ in }, activate: { _ in activations += 1 })
+        func click(_ type: NSEvent.EventType) -> Bool {
+            let event = NSEvent.mouseEvent(with: type, location: observer.convert(NSPoint(x: 40, y: 40), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1)!
+            return observer.handle(event)
+        }
+        precondition(!click(.leftMouseDown))
+        ClipboardPresentation.shared.sessionPresented = true
+        precondition(click(.leftMouseDown) && click(.leftMouseUp) && activations == 1)
+        precondition(click(.leftMouseDown))
+        observer.session = UUID()
+        precondition(!click(.leftMouseUp) && !click(.leftMouseDown))
+        observer.session = store.sessionID
+        precondition(!click(.leftMouseUp) && activations == 1)
+        precondition(click(.leftMouseDown) && click(.leftMouseUp) && activations == 2)
+        observer.removeFromSuperview()
+        ClipboardPresentation.shared.sessionPresented = false
+        print("PASS direct offscreen row callbacks: inactive/replaced sessions ignored, two live selections")
+    }
+
     @MainActor static func main() async throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
@@ -77,6 +105,7 @@ class BoringNotchSkyLightWindow: NSPanel {
         window.orderFrontRegardless()
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
         try await Task.sleep(for: .milliseconds(350))
+        checkSessionChanges(in: window, store: store)
         var checked = 0
         for offset in Array(repeating: 1, count: 45) + Array(repeating: -1, count: 35) {
             store.moveSelection(offset)

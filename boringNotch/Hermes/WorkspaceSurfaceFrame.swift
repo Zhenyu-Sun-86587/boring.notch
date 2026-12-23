@@ -1,6 +1,45 @@
 import Foundation
 import SwiftUI
 
+/// Keep the controls on the same vertical track as the shell. A width proposal that
+/// follows the spring would rewrap every visible answer and clipboard row on every frame.
+struct WorkspaceDrawerLayout: ViewModifier {
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: width)
+            .transaction(value: width) { $0.animation = nil }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .top)
+            .clipped()
+    }
+}
+
+struct WorkspaceDrawerMotion {
+    private let enabled: Bool
+    private let speed: Double
+
+    init(enabled: Bool, speed: Double) {
+        self.enabled = enabled
+        self.speed = speed.isFinite && speed > 0 ? speed : 1
+    }
+
+    func shell(open: Bool) -> Animation? {
+        guard enabled else { return nil }
+        // Near-critical opening keeps a tall page from bouncing past its last line.
+        // Closing settles sooner, without overshooting the small closed target.
+        return .spring(response: (open ? 0.40 : 0.37) / speed, dampingFraction: open ? 0.91 : 1)
+    }
+
+    var page: AnyTransition {
+        guard enabled else { return .identity }
+        // Only the open/closed boundary fades. An in-place switch still replaces
+        // the previous tab atomically inside IslandPageContainer.
+        return .asymmetric(insertion: .opacity.animation(.easeInOut(duration: 0.19 / speed)),
+                           removal: .opacity.animation(.easeOut(duration: min(0.15, 0.10 / speed))))
+    }
+}
+
 /// All tabs use a single presentation rectangle inside a stable window viewport.
 /// Its content proposal, clipping path, opaque background and shadow advance together.
 struct WorkspaceSurfaceGeometry: Equatable {
