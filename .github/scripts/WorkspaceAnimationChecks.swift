@@ -88,6 +88,7 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
     var shadowFrames = 0
     var footerSamples = 0
     var measurementChanges = 0
+    var compactMeasurements: [CGSize] = []
     var intrinsicSamples: [(phase: String, contentKind: Int?, size: CGSize)] = []
     var snapshotLayoutChanges = 0
     var drawerWidths: [String: [CGFloat]] = [:]
@@ -215,7 +216,6 @@ private struct FrameReader: NSViewRepresentable {
         return view
     }
     func updateNSView(_ view: Marker, context: Context) {
-        view.contentKind = contentKind
         if name == "shell" { metrics.shellView = view }
         else if name == "content" { metrics.contentView = view }
     }
@@ -300,7 +300,18 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
               }
             }
             .fixedSize(horizontal: !state.open, vertical: !state.open || state.tab == 4)
-            .background(FrameReader(name: "intrinsic", metrics: metrics, contentKind: state.open ? state.tab : -1).transaction { $0.animation = nil })
+            .background {
+                // updateNSView can precede the AppKit frame write. Give each page its
+                // own probe so the previous bounds cannot acquire the next page’s tag.
+                let page = state.open ? state.tab : -1
+                FrameReader(name: "intrinsic", metrics: metrics, contentKind: page)
+                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
+                        if page == 4 { metrics.compactMeasurements.append(size) }
+                    }
+                    .id(page)
+                    .transition(.identity)
+                    .transaction { $0.animation = nil }
+            }
             .background {
                 GeometryReader { geometry in
                     Color.clear.preference(key: WorkspaceSurfaceMeasurementPreference.self,
@@ -562,6 +573,10 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     try requireWorkspace(closedIntrinsic.count > 10 && closedIntrinsic.allSatisfy {
         abs($0.width - 193) <= 1 && abs($0.height - 38) <= 1
     }, "Closed intrinsic measurement followed the animated shell instead of natural content: \(closedIntrinsic.prefix(16))")
+    // Check the very first SwiftUI measurement too, even before AppKit attaches the probe.
+    try requireWorkspace(!metrics.compactMeasurements.isEmpty
+        && metrics.compactMeasurements.allSatisfy { abs($0.height - 178) <= 1 },
+        "Invalid compact geometry: \(metrics.compactMeasurements)")
     try requireWorkspace(compactIntrinsic.count > 10
         && compactIntrinsic.allSatisfy { abs($0 - 178) <= 1 }
         && (compactIntrinsic.max()! - compactIntrinsic.min()!) <= 1,
