@@ -117,6 +117,18 @@ final class ClipboardPermissionController: NSObject, NSWindowDelegate {
 
     private func requestPastePermission(_ access: ClipboardPasteAccess, ifForeground foreground: pid_t?) {
         guard mayPresent(ifForeground: foreground) else { return }
+        // The old request flag only tracked pre-27.3 trust. A prior single-app
+        // grant must never suppress a user-initiated all-app request.
+        if #available(macOS 27.3, *) {
+            if !access.accessibility {
+                XPCHelperClient.shared.requestClipboardPasteAuthorization(.accessibility)
+                showFeedback("请在“系统与 App 保护覆盖”中允许 Boring Notch 控制整个 Mac 和所有 App。")
+            } else {
+                XPCHelperClient.shared.requestClipboardPasteAuthorization(.postEvents)
+                showFeedback("已允许控制所有 App，但系统尚未允许发送粘贴按键。")
+            }
+            return
+        }
         let permission: ClipboardPastePermission = access.accessibility ? .postEvents : .accessibility
         let key = permission == .accessibility ? requestedAXKey : requestedPostKey
         let requested = UserDefaults.standard.bool(forKey: key)
@@ -151,7 +163,13 @@ final class ClipboardPermissionController: NSObject, NSWindowDelegate {
         case .posted, .cancelled, .screenLocked: return
         case .unauthorized, .postEventUnauthorized:
             ClipboardStore.shared.setPasteAccessNeeded(true)
-            reason = "自动粘贴需要辅助功能权限。请重新打开剪贴板，点击“允许自动粘贴”。"
+            if #available(macOS 27.3, *) {
+                reason = result == .unauthorized
+                    ? "自动粘贴需要“控制整个 Mac 和所有 App”。请在剪贴板中点击“允许自动粘贴”。"
+                    : "未获发送粘贴按键的权限，请在剪贴板设置中重新检查。"
+            } else {
+                reason = "自动粘贴需要辅助功能权限。请重新打开剪贴板，点击“允许自动粘贴”。"
+            }
         case .snapshotUnavailable: reason = "未能恢复原输入位置。"
         case .sessionUnavailable: reason = "自动粘贴无法连接当前登录会话。"
         case .targetUnavailable: reason = "原应用已不可用。"

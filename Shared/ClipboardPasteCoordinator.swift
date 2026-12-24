@@ -36,7 +36,7 @@ struct ClipboardPasteObservation: Sendable {
 /// frontmost PID alone does not prove that a nonactivating panel released focus.
 @MainActor
 final class ClipboardPasteCoordinator {
-    enum Submission { case posted, requiresNativeStability, failed }
+    enum Submission { case posted, requiresNativeStability, failed, unauthorized, postEventUnauthorized }
     struct Environment {
         var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
         var wait: () async throws -> Void = { try await Task.sleep(for: .milliseconds(15)) }
@@ -105,6 +105,8 @@ final class ClipboardPasteCoordinator {
                     // another transport after posting, which can paste twice.
                     switch environment.post() {
                     case .posted: return .posted
+                    case .unauthorized: return .unauthorized
+                    case .postEventUnauthorized: return .postEventUnauthorized
                     case .failed: return .eventFailure
                     case .requiresNativeStability:
                         // Final AX preflight lost its enhancement before any event was

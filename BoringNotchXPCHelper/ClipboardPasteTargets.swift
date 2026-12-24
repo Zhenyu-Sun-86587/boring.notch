@@ -16,7 +16,7 @@ final class ClipboardPasteTargets {
 
     func capture(_ pid: Int32) -> ClipboardPasteTarget? {
         expire()
-        guard pid > 0, AXIsProcessTrusted(), NSRunningApplication(processIdentifier: pid)?.isTerminated == false else { return nil }
+        guard pid > 0, SystemControlAccess.isGranted(), NSRunningApplication(processIdentifier: pid)?.isTerminated == false else { return nil }
         let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 0.08)
         let window = element(application, kAXFocusedWindowAttribute)

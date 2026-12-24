@@ -127,6 +127,9 @@ enum DisplayMode: String, Codable, CaseIterable, Identifiable, Defaults.Serializ
 // back to the localized catalog strings.
 enum AccessibilityPermission {
     static var displayName: String {
+        if #available(macOS 27.3, *) {
+            return String(localized: "System & App Protection Override")
+        }
         if let appleName = appleLocalizedAccessibilityName() {
             return appleName
         }
@@ -134,6 +137,12 @@ enum AccessibilityPermission {
             return String(localized: "Device Control and Data Access")
         } else {
             return String(localized: "Accessibility")
+        }
+    }
+
+    @MainActor static func openSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
         }
     }
 

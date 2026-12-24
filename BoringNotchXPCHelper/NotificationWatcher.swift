@@ -85,7 +85,7 @@ final class NotificationWatcher {
 
     @discardableResult
     func start() -> Bool {
-        guard AXIsProcessTrusted(), !isRunning,
+        guard SystemControlAccess.isGranted(), !isRunning,
               let application = NSRunningApplication.runningApplications(
                 withBundleIdentifier: notificationCenterBundleID
               ).first else {
@@ -259,6 +259,7 @@ final class NotificationWatcher {
     private func scan() {
         autoreleasepool {
             guard let appElement else { return }
+            guard SystemControlAccess.isGranted() else { stop(); return }
             refreshObservedWindows()
             var seen = Set<String>()
 

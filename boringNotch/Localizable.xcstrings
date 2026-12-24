@@ -9680,6 +9680,86 @@
         }
       }
     },
+    "System & App Protection Override" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System & App Protection Override"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统与 App 保护覆盖"
+          }
+        }
+      }
+    },
+    "Control the entire Mac and all apps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Control the entire Mac and all apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "控制整个 Mac 和所有 App"
+          }
+        }
+      }
+    },
+    "Allow control of your Mac and all apps for automatic paste, media keys and notification mirroring." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow control of your Mac and all apps for automatic paste, media keys and notification mirroring."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许控制整个 Mac 和所有 App，用于自动粘贴、媒体键和通知镜像。"
+          }
+        }
+      }
+    },
+    "You can skip this and grant access later in Privacy & Security." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can skip this and grant access later in Privacy & Security."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以跳过此步骤，稍后在“隐私与安全性”中授权。"
+          }
+        }
+      }
+    },
+    "Open Privacy & Security" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Privacy & Security"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开隐私与安全性"
+          }
+        }
+      }
+    },
     "Device Control and Data Access" : {
       "localizations" : {
         "en" : {

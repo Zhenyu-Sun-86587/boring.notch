@@ -78,6 +78,18 @@ private struct Failure: Error { let reason: String }
         denied.sample = { _ in .init(authorized: false, foregroundPID: 100, focusedPID: 100) }
         try check(await run(denied) == .unauthorized && denied.posts == 0, "authorization failure never posts")
 
+        let revoked = Fixture()
+        revoked.sample = { time in .init(authorized: time < 0.04, foregroundPID: 100, focusedPID: 100) }
+        try check(await run(revoked) == .unauthorized && revoked.posts == 0, "temporary access expired during settling")
+        let finalCheck = Fixture()
+        var environment = finalCheck.environment
+        environment.post = { .unauthorized }
+        try check(await coordinator.perform(requestID: UUID().uuidString, targetPID: 100, hostPID: 200,
+                  environment: environment) == .unauthorized, "lost full access at dispatch")
+        environment.post = { .postEventUnauthorized }
+        try check(await coordinator.perform(requestID: UUID().uuidString, targetPID: 100, hostPID: 200,
+                  environment: environment) == .postEventUnauthorized, "lost event access at dispatch")
+
         let postDenied = Fixture()
         postDenied.sample = { _ in .init(postEventAuthorized: false, foregroundPID: 100, focusedPID: 100) }
         try check(await run(postDenied) == .postEventUnauthorized && postDenied.posts == 0, "AX authorization alone never claims event-post permission")

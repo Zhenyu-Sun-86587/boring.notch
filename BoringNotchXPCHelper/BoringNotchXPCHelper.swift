@@ -54,14 +54,14 @@ class BoringNotchXPCHelper: NSObject, BoringNotchXPCHelperProtocol {
     }
 
     @objc func isAccessibilityAuthorized(with reply: @escaping (Bool) -> Void) {
-        reply(AXIsProcessTrusted())
+        reply(SystemControlAccess.isGranted())
     }
 
     @MainActor private static let clipboardPaster = ClipboardPasteCoordinator()
     @MainActor private static let clipboardTargets = ClipboardPasteTargets()
 
     @objc func clipboardPasteAccess(with reply: @escaping (Data) -> Void) {
-        let access = ClipboardPasteAccess(accessibility: AXIsProcessTrusted(), postEvents: CGPreflightPostEventAccess(),
+        let access = ClipboardPasteAccess(accessibility: SystemControlAccess.isGranted(), postEvents: CGPreflightPostEventAccess(),
             processIdentifier: ProcessInfo.processInfo.processIdentifier, bundleIdentifier: Bundle.main.bundleIdentifier ?? "",
             guiSessionAvailable: CGSessionCopyCurrentDictionary() != nil)
         reply((try? JSONEncoder().encode(access)) ?? Data())
@@ -97,7 +97,7 @@ class BoringNotchXPCHelper: NSObject, BoringNotchXPCHelperProtocol {
         guard targetPID > 0 else { reply(ClipboardPasteResult.targetUnavailable.rawValue, []); return }
         DispatchQueue.main.async {
             Task { @MainActor in
-                let access = ClipboardPasteAccess(accessibility: AXIsProcessTrusted(), postEvents: CGPreflightPostEventAccess(),
+                let access = ClipboardPasteAccess(accessibility: SystemControlAccess.isGranted(), postEvents: CGPreflightPostEventAccess(),
                     processIdentifier: ProcessInfo.processInfo.processIdentifier, bundleIdentifier: Bundle.main.bundleIdentifier ?? "")
                 var diagnosticRows: [String] = []
                 var previousDiagnostic: String?
@@ -123,6 +123,10 @@ class BoringNotchXPCHelper: NSObject, BoringNotchXPCHelperProtocol {
                 var restorationAvailable = true
                 var nativeFallbackSeen = false
                 @MainActor func observe() -> ClipboardPasteObservation {
+                    // A temporary grant can expire while waiting for focus or key release.
+                    guard SystemControlAccess.isGranted() else {
+                        return ClipboardPasteObservation(authorized: false, foregroundPID: nil, focusedPID: nil)
+                    }
                     let foreground = ClipboardForeground.processIdentifier()
                     var assessment = focusLease.assess(original.map {
                         Self.clipboardTargets.evidence($0, restorationAvailable: restorationAvailable)
@@ -171,13 +175,16 @@ class BoringNotchXPCHelper: NSObject, BoringNotchXPCHelperProtocol {
                     environment: .init(observe: observe, post: {
                         let fallbackWasAlreadyObserved = nativeFallbackSeen
                         let current = observe()
+                        guard current.authorized else { return .unauthorized }
+                        guard CGPreflightPostEventAccess() else { return .postEventUnauthorized }
                         // No event has been sent. A first unknown final probe returns to
                         // the same request's longer native settling before its single pair.
                         guard !(current.requiresNativeStability || !current.focusProbeAvailable) || fallbackWasAlreadyObserved else { return .requiresNativeStability }
-                        guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), current.unlocked, current.targetAlive,
+                        guard current.unlocked, current.targetAlive,
                               current.clipboardUnchanged, current.inputReleased, current.foregroundPID == targetPID,
                               current.originalTargetUnchanged, current.originalInputReady,
                               current.focusedPID == targetPID || !current.focusProbeAvailable else { return .failed }
+                        guard SystemControlAccess.isGranted() else { return .unauthorized }
                         let posted = ClipboardPasteEvent.post(to: targetPID)
                         trace("post singleSessionPair=\(posted)")
                         return posted ? .posted : .failed
@@ -225,12 +232,11 @@ class BoringNotchXPCHelper: NSObject, BoringNotchXPCHelperProtocol {
     }
 
     @objc func requestAccessibilityAuthorization() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        AXIsProcessTrustedWithOptions(options)
+        SystemControlAccess.request()
     }
 
     @objc func ensureAccessibilityAuthorization(_ promptIfNeeded: Bool, with reply: @escaping (Bool) -> Void) {
-        if AXIsProcessTrusted() {
+        if SystemControlAccess.isGranted() {
             reply(true)
             return
         }
@@ -244,7 +250,7 @@ class BoringNotchXPCHelper: NSObject, BoringNotchXPCHelperProtocol {
 
         let deadline = DispatchTime.now() + .seconds(15)
         func waitForAuthorization() {
-            if AXIsProcessTrusted() {
+            if SystemControlAccess.isGranted() {
                 reply(true)
             } else if DispatchTime.now() >= deadline {
                 reply(false)
@@ -292,7 +298,7 @@ class BoringNotchXPCHelper: NSObject, BoringNotchXPCHelperProtocol {
                 ])
             }
             let started = watcher.start()
-            NSLog("[boringNotch] notification watcher start -> \(started), AX trusted: \(AXIsProcessTrusted())")
+            NSLog("[boringNotch] notification watcher start -> \(started), AX trusted: \(SystemControlAccess.isGranted())")
             reply(started)
         }
     }

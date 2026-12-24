@@ -59,6 +59,9 @@ struct NotificationSettingsView: View {
                             }
                         }
                     }
+                    if #available(macOS 27.3, *) {
+                        Button("Open Privacy & Security") { AccessibilityPermission.openSettings() }
+                    }
                 }
             }
 

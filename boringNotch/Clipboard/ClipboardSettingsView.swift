@@ -2,7 +2,9 @@ import SwiftUI
 
 struct ClipboardSettingsView: View {
     @ObservedObject private var store = ClipboardStore.shared
+    @ObservedObject private var helper = XPCHelperClient.shared
     @State private var confirmsClear = false
+    @State private var checkingControl = false
     var body: some View {
         Form {
             Section {
@@ -11,7 +13,21 @@ struct ClipboardSettingsView: View {
                     Button("允许读取剪贴板") { store.requestPermissions() }.disabled(store.requestingPermissions)
                 }
                 if store.enabled {
-                    Button("检查自动粘贴权限") { store.requestPermissions() }.disabled(store.requestingPermissions)
+                    if #available(macOS 27.3, *), !helper.accessibilityAuthorized {
+                        Button("Control the entire Mac and all apps") {
+                            guard !checkingControl else { return }
+                            checkingControl = true
+                            Task { @MainActor in
+                                defer { checkingControl = false }
+                                _ = await helper.ensureAccessibilityAuthorization(promptIfNeeded: true)
+                            }
+                        }
+                        .disabled(checkingControl)
+                        if checkingControl { ProgressView().controlSize(.small) }
+                        Button("Open Privacy & Security") { AccessibilityPermission.openSettings() }
+                    } else {
+                        Button("检查自动粘贴权限") { store.requestPermissions() }.disabled(store.requestingPermissions)
+                    }
                 }
                 if store.enabled && store.readDenied {
                     Button("打开剪贴板权限设置") { store.requestPermissions() }.disabled(store.requestingPermissions)
@@ -50,6 +66,9 @@ struct ClipboardSettingsView: View {
         .formStyle(.grouped)
         .navigationTitle("剪贴板")
         .onAppear { store.start() }
+        .task(id: store.enabled) {
+            if store.enabled { _ = await helper.isAccessibilityAuthorized() }
+        }
         .confirmationDialog("清空全部剪贴板历史？", isPresented: $confirmsClear) {
             Button("清空", role: .destructive) { store.clear() }
             Button("取消", role: .cancel) {}
