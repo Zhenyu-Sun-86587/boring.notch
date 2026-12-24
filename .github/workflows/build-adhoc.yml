@@ -127,9 +127,9 @@ jobs:
           shasum -a 256 'build/Boring Notch.app.zip' 'build/Boring Notch.dmg' > build/SHA256SUMS
           git rev-parse HEAD > build/COMMIT_SHA
           version="$(python3 .github/scripts/hermes_version.py)"
-          echo "hermes-v$version" > build/RELEASE_TAG
+          echo "v$version" > build/RELEASE_TAG
           {
-            echo "## Boring Notch Hermes $version (ARM64 Ad-hoc)"
+            echo "## Boring Notch $version (ARM64 Ad-hoc)"
             echo "Release tag: $(cat build/RELEASE_TAG)"
             echo "Commit: $(git rev-parse HEAD)"
             cat build/SHA256SUMS

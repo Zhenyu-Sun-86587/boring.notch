@@ -22,14 +22,19 @@ class HermesVersionTests(unittest.TestCase):
                       if f'PRODUCT_BUNDLE_IDENTIFIER = {bundle};' in m['body']]
             self.assertEqual(len(blocks), 2)
             for block in blocks:
-                self.assertIn('MARKETING_VERSION = "$(HERMES_VERSION)";', block)
+                self.assertIn('MARKETING_VERSION = "$(UPSTREAM_VERSION)-r$(FORK_REVISION)";', block)
 
-    def test_release_version_is_unambiguous(self):
+    def test_preserves_upstream_and_appends_revision(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / 'Hermes.xcconfig'
-            config.write_text('HERMES_VERSION = 1.2.3\n')
-            self.assertEqual(hermes_version(config), '1.2.3')
-            for value in ('', '2.8-rc.2', '1.0', '1.0.1\nHERMES_VERSION = 1.0.2'):
-                config.write_text(f'HERMES_VERSION = {value}\n')
+            for upstream, revision in [('2.8-rc.2', 1), ('2.8-rc.2', 12), ('2.8.0', 1)]:
+                config.write_text(f'UPSTREAM_VERSION = {upstream}\nFORK_REVISION = {revision}\n')
+                self.assertEqual(hermes_version(config), f'{upstream}-r{revision}')
+
+    def test_invalid_or_ambiguous_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / 'Hermes.xcconfig'
+            for value in ('', '0', '01', '-1', 'r1', '1.0', '1\nFORK_REVISION = 2'):
+                config.write_text(f'UPSTREAM_VERSION = 2.8-rc.2\nFORK_REVISION = {value}\n')
                 with self.assertRaises(ValueError):
                     hermes_version(config)
