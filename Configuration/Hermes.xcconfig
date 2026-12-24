@@ -1,0 +1,2 @@
+// Public Hermes release number, independent of the upstream source baseline.
+HERMES_VERSION = 1.0.0

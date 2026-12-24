@@ -4,6 +4,12 @@
 应用保留音乐、电池、系统浮层、镜像、通知与暂存区。日历和提醒事项恢复为原生 EventKit；不再配置 Vikunja REST。
 Hermes 构建关闭上游 Sparkle，使用本分支 Actions 的 Ad-hoc DMG / ZIP 更新。
 
+## Hermes 独立版本
+
+从 **Hermes 1.0.0** 起，应用和 XPC 辅助进程共用 [Hermes.xcconfig](../Configuration/Hermes.xcconfig) 中的 `HERMES_VERSION`。上游版本只标识源码基线。修复递增补丁号，新增兼容功能递增次版本号，不兼容变更递增主版本号。发布时同步递增两个目标的 Debug 和 Release 构建号，沿用原来的整数序列。
+
+在 GitHub Release 中使用构建产物 `RELEASE_TAG` 指定的标签（如 `hermes-v1.0.0`），标题使用 `Boring Notch Hermes 1.0.0`。用 `COMMIT_SHA` 定位源码，保留旧标签。发布过的版本不重复使用。
+
 ## 配置 Hermes
 
 在设置的 **Hermes** 页面填写：

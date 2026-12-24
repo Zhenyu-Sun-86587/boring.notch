@@ -126,8 +126,11 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$APP" 'build/Boring Notch.app.zip'
           shasum -a 256 'build/Boring Notch.app.zip' 'build/Boring Notch.dmg' > build/SHA256SUMS
           git rev-parse HEAD > build/COMMIT_SHA
+          version="$(python3 .github/scripts/hermes_version.py)"
+          echo "hermes-v$version" > build/RELEASE_TAG
           {
-            echo '## Hermes ARM64 Ad-hoc build'
+            echo "## Boring Notch Hermes $version (ARM64 Ad-hoc)"
+            echo "Release tag: $(cat build/RELEASE_TAG)"
             echo "Commit: $(git rev-parse HEAD)"
             cat build/SHA256SUMS
             echo 'Hermes is configured in Settings; calendar and reminders use macOS EventKit. Clipboard recording is opt-in.'
@@ -142,6 +145,7 @@ jobs:
             build/Boring Notch.dmg
             build/SHA256SUMS
             build/COMMIT_SHA
+            build/RELEASE_TAG
             build/signing-report.txt
             build/startup-report.txt
             build/window-layout-report.txt

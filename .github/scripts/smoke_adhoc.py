@@ -8,9 +8,16 @@ import signal
 import subprocess
 import sys
 
+from hermes_version import hermes_version
+
 app = Path(sys.argv[1]).resolve(strict=True)
 with (app / 'Contents/Info.plist').open('rb') as source:
     info = plistlib.load(source)
+version = hermes_version()
+helper = app / 'Contents/XPCServices/BoringNotchXPCHelper.xpc/Contents/Info.plist'
+helper_info = plistlib.loads(helper.read_bytes())
+assert info['CFBundleShortVersionString'] == helper_info['CFBundleShortVersionString'] == version
+assert info['CFBundleVersion'] == helper_info['CFBundleVersion']
 executable = app / 'Contents/MacOS' / info['CFBundleExecutable']
 process = subprocess.Popen(
     [str(executable), '--island-smoke-test', '-AppleLanguages', '(zh-Hans)', '-firstLaunch', 'NO'],
@@ -33,7 +40,7 @@ assert isinstance(result['clipboardPostEventAuthorized'], bool), result
 assert result['clipboardGUISessionAvailable'] is True, result
 assert isinstance(result['interactionDebugEnabled'], bool), result
 assert result['clipboardHelperPID'] > 0, result
-assert result['hermes'] is True and result['version'] == '2.8-rc.2', result
+assert result['hermes'] is True and result['version'] == version, result
 assert any('\u3400' <= c <= '\u9fff' for c in result['localizedGeneral']), result
 assert result['calendarUsage'] and result['reminderUsage'], result
 print('PASS: signed ARM64 app launches, XPC replies, Chinese resources and EventKit usage keys present')
