@@ -277,6 +277,18 @@ let openNotchSize = CGSize(width: 640, height: 190)
       require(
         FixtureStore.shared.sessionID != session && !FixtureStore.shared.keyboardSessionActive,
         "\(mode): drawer session was not closed")
+      if mode == "hover" {
+        presentation.pointerChanged(false, on: "fixture")
+        presentation.pointerChanged(true, on: "fixture")
+        require(!presentation.permitsHoverOpen(on: "fixture"), "Stationary pointer reopened after handoff")
+        require(presentation.permitsHoverOpen(on: "other"), "Dismissal blocked another display")
+        let original = FixtureEvent.mouseLocation
+        FixtureEvent.mouseLocation.y += 100
+        presentation.pointerChanged(false, on: "fixture")
+        FixtureEvent.mouseLocation = original
+        presentation.pointerChanged(true, on: "fixture")
+        require(presentation.permitsHoverOpen(on: "fixture"), "Actual re-entry at the same position was suppressed")
+      }
       print(
         "PASS runtime clipboard session:", mode, "submissions",
         XPCHelperClient.shared.pastes - prior)

@@ -30,6 +30,7 @@ final class ClipboardPresentation: ObservableObject {
     private var pasteActionID: UUID?
     private var keyboardPointerEntered = false
     private var pointerScreens = Set<String>()
+    private var dismissedHover: (screens: Set<String>, position: CGPoint)?
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
     private func tracePaste(_ stage: String, _ detail: @autoclosure () -> String = "") {
@@ -220,6 +221,11 @@ final class ClipboardPresentation: ObservableObject {
     }
 
     func pointerChanged(_ hovering: Bool, on screenUUID: String?) {
+        // Ordering the nonactivating panel out and back can synthesize both
+        // an exit and an entry at exactly the same pointer location.
+        if let dismissedHover, dismissedHover.position != NSEvent.mouseLocation {
+            self.dismissedHover = nil
+        }
         if let screenUUID {
             if hovering { pointerScreens.insert(screenUUID) }
             else { pointerScreens.remove(screenUUID) }
@@ -230,6 +236,11 @@ final class ClipboardPresentation: ObservableObject {
         if hovering, ClipboardStore.shared.keyboardSessionActive, keyboardScreenUUID == screenUUID {
             keyboardPointerEntered = true
         }
+    }
+
+    func permitsHoverOpen(on screenUUID: String?) -> Bool {
+        guard let screenUUID, let dismissedHover, dismissedHover.screens.contains(screenUUID) else { return true }
+        return dismissedHover.position != NSEvent.mouseLocation
     }
 
     private func dismissAfterOutsideClick() {
@@ -400,6 +411,9 @@ final class ClipboardPresentation: ObservableObject {
 
     private func closeDrawers() {
         guard let manager = windowManager else { return }
+        if BoringViewCoordinator.shared.currentView == .clipboard, !pointerScreens.isEmpty {
+            dismissedHover = (pointerScreens, NSEvent.mouseLocation)
+        }
         for panel in notchPanels where !panel.isIslandKeyboardHandoffActive {
             panel.releaseIslandKeyboard()
         }

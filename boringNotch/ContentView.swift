@@ -1012,6 +1012,7 @@ extension ContentView {
             }
 
             guard vm.notchState == .closed,
+                  clipboardPresentation.permitsHoverOpen(on: vm.screenUUID),
                   !shouldDisplayNowPlayingFallbackNotice,
                   !coordinator.shouldShowSneakPeek(on: vm.screenUUID),
                   Defaults[.openNotchOnHover] else { return }
