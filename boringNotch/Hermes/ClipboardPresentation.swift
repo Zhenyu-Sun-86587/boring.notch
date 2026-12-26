@@ -94,6 +94,9 @@ final class ClipboardPresentation: ObservableObject {
                 MainActor.assumeIsolated {
                     guard let self, self.sessionPresented || self.pasteActionID != nil
                             || self.keyboardTargetApplication != nil else { return }
+                    // AppKit can report an auxiliary window becoming key while the drawer
+                    // still owns keyboard input. An actual editor must always veto paste.
+                    if !window.canBecomeKey, NSApp.keyWindow is BoringNotchSkyLightWindow { return }
                     self.targetInvalidatedByOwnEditor = true
                     if self.pasteActionID != nil { self.cancelPendingPaste(cause: "own-editor-became-key") }
                 }

@@ -179,11 +179,14 @@ let openNotchSize = CGSize(width: 640, height: 190)
       presentation.updateKeyboardTargetVisibility(owner: owner, visible: false)
       presentation.updateVisibility(owner: owner, screenUUID: "fixture", visible: false)
     }
+    let auxiliary = NSWindow(contentRect: NSRect(x: 20000, y: 20000, width: 100, height: 100),
+      styleMask: [.borderless], backing: .buffered, defer: false)
     let settings = NSWindow(
-      contentRect: NSRect(x: 20000, y: 20000, width: 100, height: 100), styleMask: [],
+      contentRect: NSRect(x: 20000, y: 20000, width: 100, height: 100), styleMask: [.titled],
       backing: .buffered, defer: false)
+    require(!auxiliary.canBecomeKey && settings.canBecomeKey, "Window fixture does not distinguish editors")
     for mode in [
-      "hover-after-settings", "keyboard", "hover", "hover-new-editor", "active-own-editor",
+      "hover-after-settings", "keyboard", "hover", "hover-new-editor", "auxiliary-notification", "active-own-editor",
       "pending-own-editor", "nonactivating-resign", "hidden-owner", "handoff-visible-update", "repeat-hover-1", "repeat-hover-2", "late-hover",
     ] {
       FixtureWorkspace.shared.frontmostApplication = target
@@ -230,9 +233,13 @@ let openNotchSize = CGSize(width: 640, height: 190)
           presentation.updateVisibility(owner: owner, screenUUID: "fixture", visible: false)
         }
       }
-      if mode == "active-own-editor" {
-        // The same event DURING a lease must still invalidate the destination.
-        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: settings)
+      if mode == "auxiliary-notification" || mode == "active-own-editor" {
+        // An input service can post didBecomeKey while the application still reports
+        // the drawer as key. A real editor must still cancel even during that overlap.
+        FixtureApplication.shared.keyWindow = panel
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification,
+          object: mode == "auxiliary-notification" ? auxiliary : settings)
+        FixtureApplication.shared.keyWindow = nil
       }
       let prior = XPCHelperClient.shared.pastes
       let replies = ClipboardPermissionController.shared.failures.count
