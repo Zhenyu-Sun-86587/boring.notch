@@ -81,6 +81,7 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
     var preferenceSamples: [Sample] = []
     weak var shellView: NSView?
     weak var contentView: NSView?
+    var pageWidths: [String: [Int]] = [:]
     var requests: [(phase: String, size: CGSize)] = []
     var layouts = 0
     var displayCycleLayouts = 0
@@ -150,6 +151,23 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
             let pixelX = max(0, min(image.pixelsWide - 1, Int(x * scaleX)))
             let pixelY = max(0, min(image.pixelsHigh - 1, Int(y * scaleY)))
             return image.colorAt(x: pixelX, y: pixelY)?.alphaComponent ?? -1
+        }
+        // A fixed 100 pt bar inside the page separates the rendered transform from
+        // the text layout width. Scan in points, relative to the marker's fading peak.
+        if shell.height > 60 && ["open-hermes", "open-clipboard", "tab-hermes", "tab-clipboard", "no-animation"].contains(phase) {
+            let radius = min(300, Int(shell.width / 2))
+            let profile = (-radius...radius).compactMap { offset in
+                image.colorAt(x: Int((shell.midX + CGFloat(offset)) * scaleX),
+                              y: Int((top + 50) * scaleY))?.usingColorSpace(.sRGB)
+            }.map { $0.greenComponent - $0.redComponent }
+            if let peak = profile.max(), peak > 0.01 {
+                let painted = profile.indices.filter { profile[$0] > peak * 0.5 }
+                if let left = painted.first, let right = painted.last {
+                    let offset = CGFloat(left + right) / 2 - CGFloat(radius)
+                    try requireWorkspace(abs(offset) <= 1, "Page slid horizontally in \(phase): \(offset) pt")
+                }
+                pageWidths[phase, default: []].append(painted.count)
+            }
         }
         // Unlike a coordinate-only assertion, these inspect the composed shell. An independent
         // page fade, ghost background or stale shadow can have perfect NSView bounds and fail here.
@@ -253,13 +271,13 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     @ObservedObject var state: WorkspaceState
     let metrics: WorkspaceMetrics
     var body: some View {
-        let motion = WorkspaceDrawerMotion(enabled: state.animated, speed: 1)
+        let motion = NotchMotion(enabled: state.animated, speed: 1)
         let drawer = state.tab == 2 || state.tab == 3
         ZStack(alignment: .top) {
             VStack(spacing: 8) {
               if state.open {
                 HStack { Text("Home   Shelf   Hermes   Clipboard"); Spacer() }.frame(height: 38)
-                IslandPageContainer(selection: state.tab) { tab in
+                IslandPageContainer(selection: state.tab, tall: drawer) { tab in
                     if tab == 2 {
                         VStack {
                             ScrollView {
@@ -272,6 +290,8 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                             TextField("Prompt fixture", text: .constant(""))
                                 .background(FrameReader(name: "footer", metrics: metrics))
                         }
+                        .padding(.top, 10)
+                        .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
                         .background(FrameReader(name: "drawer", metrics: metrics))
                         .modifier(WorkspaceDrawerLayout(width: state.target.width))
                     } else if tab == 3 {
@@ -285,6 +305,8 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                                 }
                             }
                         }
+                        .padding(.top, 10)
+                        .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
                         .background(FrameReader(name: "drawer", metrics: metrics))
                         .modifier(WorkspaceDrawerLayout(width: state.target.width))
                     } else if tab == 4 {
@@ -294,7 +316,7 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                         VStack { Text(state.tab == 0 ? "Home fixture" : "Shelf fixture"); Spacer() }
                     }
                 }
-                .transition(drawer ? motion.page : .identity)
+                .transition(motion.page)
               } else {
                   Color.gray.opacity(0.2).frame(width: 193, height: 38)
               }
@@ -329,7 +351,7 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                         .background(WorkspaceRequestProbe(size: size, metrics: metrics))
                 })
             .background(FrameReader(name: "shell", metrics: metrics))
-            .animation(drawer ? motion.shell(open: state.open) : .spring(response: 0.42, dampingFraction: 0.8),
+            .animation(motion.shell(open: state.open),
                        value: state.target)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -501,6 +523,13 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     try await workspaceTick(window, metrics: metrics, count: 10)
     try await assertNativeBounds(window, target: CGSize(width: 640, height: 190))
 
+    for (phase, tab) in [("tab-hermes", 2), ("shelf", 1), ("tab-clipboard", 3), ("back-home", 0)] {
+        let size = CGSize(width: 640, height: tab >= 2 ? 420 : 190)
+        animateWorkspace(state, metrics: metrics, phase: phase, size: size, layout: size, tab: tab)
+        try await workspaceTick(window, metrics: metrics, count: 38)
+        try await assertNativeBounds(window, target: size)
+    }
+
     animateWorkspace(state, metrics: metrics, phase: "notification-height", size: CGSize(width: 640, height: 132), tab: 0)
     try await workspaceTick(window, metrics: metrics, count: 40)
     animateWorkspace(state, metrics: metrics, phase: "compact-height", size: CGSize(width: 430, height: 211), tab: 4)
@@ -536,8 +565,18 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     for phase in ["open-hermes", "open-clipboard"] {
         let heights = metrics.samples.filter { $0.phase == phase }.map(\.size.height)
         let intermediate = Set(heights.filter { $0 > 40 && $0 < 419 }.map { Int($0.rounded()) })
-        try requireWorkspace(intermediate.count >= 3 && (heights.max() ?? 0) <= 422,
+        // Upstream damping 0.8 allows about 1.52% overshoot of the travel, plus pixel rounding.
+        let limit = 420 + (420 - 38) * 0.016 + 1
+        try requireWorkspace(intermediate.count >= 3 && (heights.max() ?? 0) <= limit,
                              "Drawer jumped or bounced past its destination during \(phase): \(heights.prefix(18))")
+    }
+    for phase in ["open-hermes", "open-clipboard", "tab-hermes", "tab-clipboard", "no-animation"] {
+        let widths = metrics.pageWidths[phase] ?? []
+        let intermediate = widths.contains { (78...97).contains($0) }
+        try requireWorkspace(widths.count >= 2 && abs((widths.last ?? 0) - 100) <= 1 &&
+            (phase == "no-animation" ? widths.allSatisfy { abs($0 - 100) <= 1 } : intermediate),
+            "Unexpected top-anchored page motion in \(phase): \(widths)")
+        print("PASS top-anchored page \(phase): \(widths) pt")
     }
     for phase in ["open-hermes", "open-clipboard", "compact-hermes", "wide"] {
         let widths = metrics.drawerWidths[phase] ?? []

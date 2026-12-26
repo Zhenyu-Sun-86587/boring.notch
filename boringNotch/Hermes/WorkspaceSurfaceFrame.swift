@@ -15,7 +15,9 @@ struct WorkspaceDrawerLayout: ViewModifier {
     }
 }
 
-struct WorkspaceDrawerMotion {
+/// One motion policy for every tab, independent of the entry point or destination size.
+struct NotchMotion {
+    static let initialPageScale: CGFloat = 0.8
     private let enabled: Bool
     private let speed: Double
 
@@ -26,17 +28,17 @@ struct WorkspaceDrawerMotion {
 
     func shell(open: Bool) -> Animation? {
         guard enabled else { return nil }
-        // Near-critical opening keeps a tall page from bouncing past its last line.
-        // Closing settles sooner, without overshooting the small closed target.
-        return .spring(response: (open ? 0.40 : 0.37) / speed, dampingFraction: open ? 0.91 : 1)
+        return .spring(response: (open ? 0.42 : 0.45) / speed,
+                       dampingFraction: open ? 0.8 : 1, blendDuration: 0)
     }
 
+    /// The opened body enters and leaves as a unit. This transition never runs
+    /// between two pages already in the notch.
     var page: AnyTransition {
         guard enabled else { return .identity }
-        // Only the open/closed boundary fades. An in-place switch still replaces
-        // the previous tab atomically inside IslandPageContainer.
-        return .asymmetric(insertion: .opacity.animation(.easeInOut(duration: 0.19 / speed)),
-                           removal: .opacity.animation(.easeOut(duration: min(0.15, 0.10 / speed))))
+        return .scale(scale: Self.initialPageScale, anchor: .top)
+            .combined(with: .opacity)
+            .animation(.smooth(duration: 0.35 / speed))
     }
 }
 
@@ -50,7 +52,7 @@ struct WorkspaceSurfaceGeometry: Equatable {
 
     static func preparedEnvelope(current: CGSize, target: CGSize, native: CGSize,
                                  shadowPadding: CGFloat) -> CGSize {
-        // StandardAnimations.open has damping 0.8; 32 points also contains its maximum
+        // The opening spring has damping 0.8; 32 points also contains its maximum
         // overshoot across Hermes' supported widths. Retain larger previous bounds when reversing.
         let springRoom: CGFloat = 32
         return CGSize(width: max(native.width, current.width, target.width + springRoom),

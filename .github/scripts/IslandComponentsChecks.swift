@@ -91,7 +91,7 @@ private struct ComponentPage: View {
     }
     var body: some View {
         let isDrawer = coordinator.currentView == .hermes || coordinator.currentView == .clipboard
-        let motion = WorkspaceDrawerMotion(enabled: true, speed: 1)
+        let motion = NotchMotion(enabled: true, speed: 1)
         VStack(alignment: .leading, spacing: 8) {
             BoringHeader()
                 .frame(height: 38)
@@ -100,14 +100,14 @@ private struct ComponentPage: View {
             VStack { page(coordinator.currentView) }
                 .transition(.identity)
             #else
-            IslandPageContainer(selection: coordinator.currentView) { tab in
+            IslandPageContainer(selection: coordinator.currentView, tall: isDrawer) { tab in
                 if tab == .hermes || tab == .clipboard {
                     page(tab).modifier(WorkspaceDrawerLayout(width: state.size.width - 48))
                 } else {
                     page(tab)
                 }
             }
-            .transition(isDrawer ? motion.page : .identity)
+            .transition(motion.page)
             #endif
         }
         .padding(.horizontal, 24)
@@ -120,7 +120,7 @@ private struct ComponentPage: View {
         #if BASELINE
         .animation(.spring(response: 0.42, dampingFraction: 0.8), value: state.size)
         #else
-        .animation(isDrawer ? motion.shell(open: true) : .spring(response: 0.42, dampingFraction: 0.8), value: state.size)
+        .animation(motion.shell(open: true), value: state.size)
         #endif
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environmentObject(vm)
@@ -173,9 +173,8 @@ private struct ComponentPage: View {
         }
         if [0, 1, 2, 4, 8, 15].contains(tick) || settled, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: bitmap)
-            // A static saturated rectangle has the same pixel value throughout each selected
-            // page. Calibrate against the page's settled frame instead of hardcoding RGB values:
-            // color management can change those values on different displays / CI machines.
+            // Each page has its own saturated color. Calibrate on this display after settling.
+            // The incoming page can fade over black but must never mix with its predecessor.
             let x = bitmap.pixelsWide / 2
             let y = Int(65 * CGFloat(bitmap.pixelsHigh) / host.bounds.height)
             if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
@@ -199,11 +198,15 @@ private struct ComponentPage: View {
         try requireComponent(settledPixels.count == 4 && pixelSamples.count >= 35, "Missing calibrated page pixel samples")
         for sample in pixelSamples {
             guard let expected = settledPixels[sample.tab] else { continue }
-            let difference = sample.value - expected
+            let peak = max(expected.x, expected.y, expected.z)
+            try requireComponent(peak > 0.5, "Missing settled color for \(sample.tab)")
+            let intensity = max(sample.value.x, sample.value.y, sample.value.z) / peak
+            let canFade = sample.tick < 15 && !["settle", "shelf", "clipboard", "same-page-payload"].contains(sample.phase)
+            let difference = sample.value - expected * (canFade ? intensity : 1)
             let error = max(abs(difference.x), abs(difference.y), abs(difference.z))
-            if error > 0.04 {
+            if intensity < 0.30 || intensity > 1.04 || error > 0.04 {
                 paintedGhosts += 1
-                if paintedGhosts <= 8 { print("PAINTED_GHOST \(sample.phase) tick=\(sample.tick) target=\(sample.tab.rawValue) maxRGBError=\(error)") }
+                if paintedGhosts <= 8 { print("PAINTED_GHOST \(sample.phase) tick=\(sample.tick) target=\(sample.tab.rawValue) intensity=\(intensity) maxRGBError=\(error)") }
             }
         }
     }

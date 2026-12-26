@@ -176,6 +176,14 @@ final class BoringViewModel: NSObject, ObservableObject {
         return false
     }
 
+    var openedTabSize: CGSize {
+        switch coordinator.currentView {
+        case .hermes: return HermesLayout.size(screenUUID: screenUUID, wide: HermesStore.shared.isWide)
+        case .clipboard: return ClipboardLayout.size(screenUUID: screenUUID)
+        case .home, .shelf: return openNotchSize
+        }
+    }
+
     @discardableResult
     func open(tab: NotchViews? = nil) -> Bool {
         guard !coordinator.firstLaunch else { return false }
@@ -183,9 +191,7 @@ final class BoringViewModel: NSObject, ObservableObject {
         guard notchState != .open else { return false }
 
         inputSessionID = UUID()
-        self.notchSize = coordinator.currentView == .hermes
-            ? HermesLayout.size(screenUUID: screenUUID, wide: HermesStore.shared.isWide) : openNotchSize
-        if coordinator.currentView == .clipboard { self.notchSize = ClipboardLayout.size(screenUUID: screenUUID) }
+        self.notchSize = openedTabSize
         self.notchState = .open
 
         // Force music information update when notch is opened

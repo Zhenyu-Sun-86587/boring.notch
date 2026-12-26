@@ -137,11 +137,6 @@ struct ContentView: View {
         vm.notchState == .open && workspaceSelected
     }
 
-    private var drawerMotion: WorkspaceDrawerMotion {
-        WorkspaceDrawerMotion(enabled: Defaults[.enableOpeningAnimation] && !reduceMotion,
-                              speed: Defaults[.animationSpeedMultiplier])
-    }
-
     private enum OpenedPage: Hashable {
         case tab(NotchViews)
         case compact
@@ -269,10 +264,8 @@ struct ContentView: View {
         @Bindable var dropInteraction = vm.dropInteraction
 
         let target = workspaceSurfaceTarget
-        let motion = drawerMotion
+        let motion = StandardAnimations.notch(reduceMotion: reduceMotion)
         let open = vm.notchState == .open
-        let shellAnimation = workspaceSelected ? motion.shell(open: open)
-            : (open ? StandardAnimations.open : StandardAnimations.close)
 
         // Calculate scale based on gesture progress only
         let gestureScale: CGFloat = {
@@ -331,7 +324,7 @@ struct ContentView: View {
                 mainLayout
                     .conditionalModifier(true) { view in
                         return view
-                            .animation(shellAnimation,
+                            .animation(motion.shell(open: open),
                                 value: WorkspaceSurfaceAnimationKey(size: target, open: open,
                                     shadow: (vm.notchState == .open || isHovering) && Defaults[.enableShadow]))
                             .animation(.smooth, value: gestureProgress)
@@ -499,9 +492,8 @@ struct ContentView: View {
     private var workspaceSurfaceTarget: CGSize {
         if vm.notchState == .open {
             switch coordinator.currentView {
-            case .hermes: return HermesLayout.size(screenUUID: vm.screenUUID, wide: hermes.isWide)
-            case .clipboard: return ClipboardLayout.size(screenUUID: vm.screenUUID)
-            default:
+            case .hermes, .clipboard: return vm.openedTabSize
+            case .home, .shelf:
                 if notificationManager.activeNotification != nil { return CGSize(width: 640, height: 132) }
                 if nativeCompactIsOpen {
                     return CGSize(width: 336 + 2 * openedInsets.top + 24,
@@ -516,14 +508,12 @@ struct ContentView: View {
 
     private func updateIslandSize() {
         guard vm.notchState == .open else { return }
-        let size = coordinator.currentView == .hermes
-            ? HermesLayout.size(screenUUID: vm.screenUUID, wide: hermes.isWide)
-            : (coordinator.currentView == .clipboard ? ClipboardLayout.size(screenUUID: vm.screenUUID) : openNotchSize)
+        let size = vm.openedTabSize
         if vm.notchSize != size { vm.notchSize = size }
     }
 
     @ViewBuilder
-    private func notchLayout(surfaceWidth: CGFloat, motion: WorkspaceDrawerMotion) -> some View {
+    private func notchLayout(surfaceWidth: CGFloat, motion: NotchMotion) -> some View {
         let drawerWidth = max(1, surfaceWidth - 2 * (openedInsets.top + 12))
         @Bindable var dropInteraction = vm.dropInteraction
 
@@ -662,7 +652,7 @@ struct ContentView: View {
                       }
                       .zIndex(1)
             if vm.notchState == .open {
-                IslandPageContainer(selection: openedPage) { page in
+                IslandPageContainer(selection: openedPage, tall: workspaceSelected) { page in
                     // An open notch with a live notification is showing the
                     // reply UI — the usual tabs can wait until it's dismissed.
                     switch page {
@@ -705,7 +695,7 @@ struct ContentView: View {
                         )
                     }
                 }
-                .transition(workspaceSelected ? motion.page : .identity)
+                .transition(motion.page)
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)
                 .opacity(gestureProgress != 0 ? 1.0 - min(abs(gestureProgress) * 0.1, 0.3) : 1.0)
