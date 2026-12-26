@@ -35,14 +35,26 @@ struct NotchMotion {
     /// between two pages already in the notch.
     var page: AnyTransition {
         guard enabled else { return .identity }
-        return .modifier(active: PageAppearance(progress: 0), identity: PageAppearance(progress: 1))
-            .animation(.smooth(duration: 0.35 / speed))
+        return .opacity.animation(.smooth(duration: 0.35 / speed))
     }
 }
 
-/// Drive the transform explicitly in SwiftUI. Compositors can otherwise apply
-/// the opacity transition independently of the page's scale.
-private struct PageAppearance: AnimatableModifier {
+// Keep the transition outside the replaceable page, but paint inside the
+// fixed-width clip. A transition on the clip itself can fade at full scale.
+private struct PageProgressKey: EnvironmentKey {
+    static var defaultValue: CGFloat { 1 }
+}
+
+extension EnvironmentValues {
+    var notchPageProgress: CGFloat {
+        get { self[PageProgressKey.self] }
+        set { self[PageProgressKey.self] = newValue }
+    }
+}
+
+/// This modifier lives on the persistent stack, never on an inserted page.
+struct PageAppearance: AnimatableModifier {
+    init(open: Bool) { progress = open ? 1 : 0 }
     var progress: CGFloat
     var animatableData: CGFloat {
         get { progress }
@@ -50,10 +62,7 @@ private struct PageAppearance: AnimatableModifier {
     }
 
     func body(content: Content) -> some View {
-        content.animation(nil) { page in
-            page.scaleEffect(1 - (1 - NotchMotion.initialPageScale) * (1 - progress), anchor: .top)
-                .opacity(progress)
-        }
+        content.environment(\.notchPageProgress, progress)
     }
 }
 

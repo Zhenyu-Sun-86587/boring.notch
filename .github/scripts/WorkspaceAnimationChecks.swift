@@ -321,6 +321,7 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                   Color.gray.opacity(0.2).frame(width: 193, height: 38)
               }
             }
+            .modifier(PageAppearance(open: state.open))
             .fixedSize(horizontal: !state.open, vertical: !state.open || state.tab == 4)
             .background {
                 // updateNSView can precede the AppKit frame write. Give each page its

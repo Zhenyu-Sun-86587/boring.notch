@@ -277,6 +277,7 @@ struct ContentView: View {
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 let mainLayout = notchLayout(surfaceWidth: target.width, motion: motion)
+                    .modifier(PageAppearance(open: open))
                     .frame(alignment: .top)
                     .fixedSize(horizontal: vm.notchState == .closed,
                                vertical: vm.notchState == .closed || nativeCompactIsOpen)
