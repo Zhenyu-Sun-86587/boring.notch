@@ -164,7 +164,9 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
                     .usingColorSpace(.sRGB) else { return 0 }
                 return color.greenComponent - color.redComponent
             }
-            let row = (39...53).max { green(shell.midX, CGFloat($0)) < green(shell.midX, CGFloat($1)) }!
+            let markerY = 38 + NotchMotion.drawerSpacing
+            let rows = 39...Int(markerY + 7)
+            let row = rows.max { green(shell.midX, CGFloat($0)) < green(shell.midX, CGFloat($1)) } ?? Int(markerY)
             let radius = min(150, Int(shell.width / 2))
             let profile = (-radius...radius).map { green(shell.midX + CGFloat($0), CGFloat(row)) }
             let peak = profile.max() ?? 0
@@ -281,53 +283,58 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
         let drawer = state.tab == 2 || state.tab == 3
         ZStack(alignment: .top) {
             VStack(alignment: .leading, spacing: NotchMotion.drawerSpacing) {
-              if state.open {
-                HStack { Text("Home   Shelf   Hermes   Clipboard"); Spacer() }.frame(height: 38)
-                IslandPageContainer(selection: state.tab, drawerWidth: drawer ? state.target.width : nil) { tab in
-                    if tab == 2 {
-                        VStack {
-                            ScrollView {
-                                LazyVStack(alignment: .leading) {
-                                    ForEach(0..<state.rows, id: \.self) { index in
-                                        Text("Answer \(index) " + String(repeating: "formula/text ", count: 12))
-                                    }
-                                }
-                            }
-                            .modifier(DrawerScrollViewport(drawerHeight: state.target.height - 46))
-                            TextField("Prompt fixture", text: .constant(""))
-                                .background(FrameReader(name: "footer", metrics: metrics))
-                        }
-                        .padding(.top, 10)
-                        .coordinateSpace(name: DrawerScrollViewport.space)
-                        .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
-                        .background(FrameReader(name: "drawer", metrics: metrics))
-                    } else if tab == 3 {
-                        VStack {
-                            TextField("Search fixture", text: .constant(""))
-                            ScrollView {
-                                LazyVStack {
-                                    ForEach(0..<state.rows, id: \.self) { index in
-                                        HStack { Image(systemName: "photo"); Text("Clipboard \(index)"); Spacer() }.frame(height: 48)
-                                    }
-                                }
-                            }
-                            .modifier(DrawerScrollViewport(drawerHeight: state.target.height - 46))
-                        }
-                        .padding(.top, 10)
-                        .coordinateSpace(name: DrawerScrollViewport.space)
-                        .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
-                        .background(FrameReader(name: "drawer", metrics: metrics))
-                    } else if tab == 4 {
-                        VStack { Text("Compact music fixture"); Capsule().fill(.gray).frame(height: 6); Text("⏮  ▶  ⏭") }
-                            .frame(width: 336, height: 132)
-                    } else {
-                        VStack { Text(state.tab == 0 ? "Home fixture" : "Shelf fixture"); Spacer() }
-                    }
+                // Match ContentView: only the header swaps with the closed indicator.
+                // Grouping header and page in one branch gives the tuple a default
+                // opacity transition above the page's explicit transition on macOS 27.0.
+                if state.open {
+                    HStack { Text("Home   Shelf   Hermes   Clipboard"); Spacer() }.frame(height: 38)
+                } else {
+                    Color.gray.opacity(0.2).frame(width: 193, height: 38)
                 }
-                .transition(motion.page(isDrawer: drawer))
-              } else {
-                  Color.gray.opacity(0.2).frame(width: 193, height: 38)
-              }
+                if state.open {
+                    IslandPageContainer(selection: state.tab, drawerWidth: drawer ? state.target.width : nil) { tab in
+                        if tab == 2 {
+                            VStack {
+                                ScrollView {
+                                    LazyVStack(alignment: .leading) {
+                                        ForEach(0..<state.rows, id: \.self) { index in
+                                            Text("Answer \(index) " + String(repeating: "formula/text ", count: 12))
+                                        }
+                                    }
+                                }
+                                .modifier(DrawerScrollViewport(drawerHeight: state.target.height - 46))
+                                TextField("Prompt fixture", text: .constant(""))
+                                    .background(FrameReader(name: "footer", metrics: metrics))
+                            }
+                            .padding(.top, 10)
+                            .coordinateSpace(name: DrawerScrollViewport.space)
+                            .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
+                            .background(FrameReader(name: "drawer", metrics: metrics))
+                        } else if tab == 3 {
+                            VStack {
+                                TextField("Search fixture", text: .constant(""))
+                                ScrollView {
+                                    LazyVStack {
+                                        ForEach(0..<state.rows, id: \.self) { index in
+                                            HStack { Image(systemName: "photo"); Text("Clipboard \(index)"); Spacer() }.frame(height: 48)
+                                        }
+                                    }
+                                }
+                                .modifier(DrawerScrollViewport(drawerHeight: state.target.height - 46))
+                            }
+                            .padding(.top, 10)
+                            .coordinateSpace(name: DrawerScrollViewport.space)
+                            .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
+                            .background(FrameReader(name: "drawer", metrics: metrics))
+                        } else if tab == 4 {
+                            VStack { Text("Compact music fixture"); Capsule().fill(.gray).frame(height: 6); Text("⏮  ▶  ⏭") }
+                                .frame(width: 336, height: 132)
+                        } else {
+                            VStack { Text(state.tab == 0 ? "Home fixture" : "Shelf fixture"); Spacer() }
+                        }
+                    }
+                    .transition(motion.page(isDrawer: drawer))
+                }
             }
             .fixedSize(horizontal: !state.open, vertical: !state.open || state.tab == 4)
             .background {
