@@ -17,14 +17,15 @@ struct IslandPageContainer<Selection: Hashable, Content: View>: View {
         // Give each selection the same horizontal track, even when the previous
         // page's intrinsic width was smaller than the available notch width.
         .frame(maxWidth: .infinity, alignment: .top)
+        .transaction(value: drawerWidth) { $0.animation = nil }
         .transaction(value: selection) { transaction in
             transaction.animation = nil
             transaction.disablesAnimations = true
         }
+        .modifier(PageHeightChange(tall: drawerWidth != nil))
         // Center the fixed-width content outside the replaceable subtree.
         // A per-tab frame can retain a stale leading offset on the next open.
         .modifier(WorkspaceDrawerLayout(width: drawerWidth))
-        .modifier(PageHeightChange(tall: drawerWidth != nil))
     }
 }
 

@@ -499,7 +499,7 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     // notch must not animate from the previous session's leading edge.
     for (phase, tab) in [("switch-closed-hermes", 2), ("switch-closed-clipboard", 3)] {
         animateWorkspace(state, metrics: metrics, phase: "close-before-" + phase, size: CGSize(width: 193, height: 38))
-        try await workspaceTick(window, metrics: metrics, count: 36)
+        try await workspaceTick(window, metrics: metrics, count: 30)
         animateWorkspace(state, metrics: metrics, phase: phase, size: CGSize(width: 640, height: 420), tab: tab)
         try await workspaceTick(window, metrics: metrics, count: 36)
         try await assertNativeBounds(window, target: state.target)

@@ -9,7 +9,6 @@ struct WorkspaceDrawerLayout: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(width: width)
-            .transaction(value: width) { $0.animation = nil }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .top)
             .clipped()
     }
