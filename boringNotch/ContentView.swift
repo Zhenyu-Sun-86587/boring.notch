@@ -652,7 +652,7 @@ struct ContentView: View {
                       }
                       .zIndex(1)
             if vm.notchState == .open {
-                IslandPageContainer(selection: openedPage, tall: workspaceSelected) { page in
+                IslandPageContainer(selection: openedPage, drawerWidth: workspaceSelected ? drawerWidth : nil) { page in
                     // An open notch with a live notification is showing the
                     // reply UI — the usual tabs can wait until it's dismissed.
                     switch page {
@@ -661,9 +661,9 @@ struct ContentView: View {
                             NotificationExpandedView(notification: notification)
                         }
                     case .tab(.clipboard):
-                        ClipboardDrawer().modifier(WorkspaceDrawerLayout(width: drawerWidth))
+                        ClipboardDrawer()
                     case .tab(.hermes):
-                        HermesDrawer().modifier(WorkspaceDrawerLayout(width: drawerWidth))
+                        HermesDrawer()
                     case .compact:
                         // Player only — no tab switching, so currentView is
                         // ignored here rather than offering a shelf the

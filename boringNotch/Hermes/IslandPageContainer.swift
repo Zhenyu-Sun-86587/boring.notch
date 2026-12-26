@@ -5,7 +5,7 @@ import SwiftUI
 /// without this boundary SwiftUI retains the outgoing page for an implicit crossfade.
 struct IslandPageContainer<Selection: Hashable, Content: View>: View {
     let selection: Selection
-    let tall: Bool
+    let drawerWidth: CGFloat?
     @ViewBuilder var content: (Selection) -> Content
 
     var body: some View {
@@ -21,7 +21,10 @@ struct IslandPageContainer<Selection: Hashable, Content: View>: View {
             transaction.animation = nil
             transaction.disablesAnimations = true
         }
-        .modifier(PageHeightChange(tall: tall))
+        // Center the fixed-width content outside the replaceable subtree.
+        // A per-tab frame can retain a stale leading offset on the next open.
+        .modifier(WorkspaceDrawerLayout(width: drawerWidth))
+        .modifier(PageHeightChange(tall: drawerWidth != nil))
     }
 }
 

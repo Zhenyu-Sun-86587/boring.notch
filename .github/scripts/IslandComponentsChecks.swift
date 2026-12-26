@@ -100,12 +100,8 @@ private struct ComponentPage: View {
             VStack { page(coordinator.currentView) }
                 .transition(.identity)
             #else
-            IslandPageContainer(selection: coordinator.currentView, tall: isDrawer) { tab in
-                if tab == .hermes || tab == .clipboard {
-                    page(tab).modifier(WorkspaceDrawerLayout(width: state.size.width - 48))
-                } else {
-                    page(tab)
-                }
+            IslandPageContainer(selection: coordinator.currentView, drawerWidth: isDrawer ? state.size.width - 48 : nil) { tab in
+                page(tab)
             }
             .transition(motion.page)
             #endif

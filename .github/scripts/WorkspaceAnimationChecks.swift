@@ -81,6 +81,8 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
     var preferenceSamples: [Sample] = []
     weak var shellView: NSView?
     weak var contentView: NSView?
+    static let pageChecks = ["open-hermes", "open-clipboard", "tab-hermes", "tab-clipboard",
+                             "switch-closed-hermes", "switch-closed-clipboard", "no-animation"]
     var pageWidths: [String: [Int]] = [:]
     var requests: [(phase: String, size: CGSize)] = []
     var layouts = 0
@@ -154,7 +156,7 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
         }
         // A fixed 100 pt bar inside the page separates the rendered transform from
         // the text layout width. Scan in points, relative to the marker's fading peak.
-        if shell.height > 60 && ["open-hermes", "open-clipboard", "tab-hermes", "tab-clipboard", "no-animation"].contains(phase) {
+        if shell.height > 60 && Self.pageChecks.contains(phase) {
             let radius = min(300, Int(shell.width / 2))
             let profile = (-radius...radius).compactMap { offset in
                 image.colorAt(x: Int((shell.midX + CGFloat(offset)) * scaleX),
@@ -274,10 +276,10 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
         let motion = NotchMotion(enabled: state.animated, speed: 1)
         let drawer = state.tab == 2 || state.tab == 3
         ZStack(alignment: .top) {
-            VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
               if state.open {
                 HStack { Text("Home   Shelf   Hermes   Clipboard"); Spacer() }.frame(height: 38)
-                IslandPageContainer(selection: state.tab, tall: drawer) { tab in
+                IslandPageContainer(selection: state.tab, drawerWidth: drawer ? state.target.width : nil) { tab in
                     if tab == 2 {
                         VStack {
                             ScrollView {
@@ -293,7 +295,6 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                         .padding(.top, 10)
                         .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
                         .background(FrameReader(name: "drawer", metrics: metrics))
-                        .modifier(WorkspaceDrawerLayout(width: state.target.width))
                     } else if tab == 3 {
                         VStack {
                             TextField("Search fixture", text: .constant(""))
@@ -308,7 +309,6 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                         .padding(.top, 10)
                         .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
                         .background(FrameReader(name: "drawer", metrics: metrics))
-                        .modifier(WorkspaceDrawerLayout(width: state.target.width))
                     } else if tab == 4 {
                         VStack { Text("Compact music fixture"); Capsule().fill(.gray).frame(height: 6); Text("⏮  ▶  ⏭") }
                             .frame(width: 336, height: 132)
@@ -495,6 +495,16 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
     let pasteClosing = metrics.samples.filter { $0.phase == "paste-close" && $0.fromTick }.map(\.size.height)
     try requireWorkspace(Set(pasteClosing.filter { $0 > 39 && $0 < 419 }.map { Int($0.rounded()) }).count >= 3,
         "Paste closing skipped the visible spring: \(pasteClosing.prefix(16))")
+    // Switching the selected tab in the same update that reopens a closed
+    // notch must not animate from the previous session's leading edge.
+    for (phase, tab) in [("switch-closed-hermes", 2), ("switch-closed-clipboard", 3)] {
+        animateWorkspace(state, metrics: metrics, phase: "close-before-" + phase, size: CGSize(width: 193, height: 38))
+        try await workspaceTick(window, metrics: metrics, count: 36)
+        animateWorkspace(state, metrics: metrics, phase: phase, size: CGSize(width: 640, height: 420), tab: tab)
+        try await workspaceTick(window, metrics: metrics, count: 36)
+        try await assertNativeBounds(window, target: state.target)
+    }
+
     animateWorkspace(state, metrics: metrics, phase: "reopen-before-reverse", size: CGSize(width: 920, height: 520),
                      layout: CGSize(width: 920, height: 520), tab: 2)
     try await workspaceTick(window, metrics: metrics, count: 48)
@@ -570,7 +580,7 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
         try requireWorkspace(intermediate.count >= 3 && (heights.max() ?? 0) <= limit,
                              "Drawer jumped or bounced past its destination during \(phase): \(heights.prefix(18))")
     }
-    for phase in ["open-hermes", "open-clipboard", "tab-hermes", "tab-clipboard", "no-animation"] {
+    for phase in WorkspaceMetrics.pageChecks {
         let widths = metrics.pageWidths[phase] ?? []
         let intermediate = widths.contains { (78...97).contains($0) }
         try requireWorkspace(widths.count >= 2 && abs((widths.last ?? 0) - 100) <= 1 &&

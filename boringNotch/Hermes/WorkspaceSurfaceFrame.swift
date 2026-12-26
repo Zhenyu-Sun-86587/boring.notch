@@ -4,7 +4,7 @@ import SwiftUI
 /// Keep the controls on the same vertical track as the shell. A width proposal that
 /// follows the spring would rewrap every visible answer and clipboard row on every frame.
 struct WorkspaceDrawerLayout: ViewModifier {
-    let width: CGFloat
+    let width: CGFloat?
 
     func body(content: Content) -> some View {
         content
@@ -36,9 +36,25 @@ struct NotchMotion {
     /// between two pages already in the notch.
     var page: AnyTransition {
         guard enabled else { return .identity }
-        return .scale(scale: Self.initialPageScale, anchor: .top)
-            .combined(with: .opacity)
+        return .modifier(active: PageAppearance(progress: 0), identity: PageAppearance(progress: 1))
             .animation(.smooth(duration: 0.35 / speed))
+    }
+}
+
+/// Drive the transform explicitly in SwiftUI. Compositors can otherwise apply
+/// the opacity transition independently of the page's scale.
+private struct PageAppearance: AnimatableModifier {
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.animation(nil) { page in
+            page.scaleEffect(1 - (1 - NotchMotion.initialPageScale) * (1 - progress), anchor: .top)
+                .opacity(progress)
+        }
     }
 }
 
