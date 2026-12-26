@@ -14,9 +14,9 @@ struct WorkspaceDrawerLayout: ViewModifier {
     }
 }
 
-/// One motion policy for every tab, independent of the entry point or destination size.
+/// All tabs share the shell spring. Only the short, native pages zoom and fade.
 struct NotchMotion {
-    static let initialPageScale: CGFloat = 0.8
+    static let drawerSpacing: CGFloat = 8
     private let enabled: Bool
     private let speed: Double
 
@@ -31,38 +31,17 @@ struct NotchMotion {
                        dampingFraction: open ? 0.8 : 1, blendDuration: 0)
     }
 
-    /// The opened body enters and leaves as a unit. This transition never runs
-    /// between two pages already in the notch.
-    var page: AnyTransition {
+    func page(isDrawer: Bool) -> AnyTransition {
         guard enabled else { return .identity }
-        return .opacity.animation(.smooth(duration: 0.35 / speed))
-    }
-}
-
-// Keep the transition outside the replaceable page, but paint inside the
-// fixed-width clip. A transition on the clip itself can fade at full scale.
-private struct PageProgressKey: EnvironmentKey {
-    static var defaultValue: CGFloat { 1 }
-}
-
-extension EnvironmentValues {
-    var notchPageProgress: CGFloat {
-        get { self[PageProgressKey.self] }
-        set { self[PageProgressKey.self] = newValue }
-    }
-}
-
-/// This modifier lives on the persistent stack, never on an inserted page.
-struct PageAppearance: AnimatableModifier {
-    init(open: Bool) { progress = open ? 1 : 0 }
-    var progress: CGFloat
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content.environment(\.notchPageProgress, progress)
+        if isDrawer {
+            // Reveal full-size text through the animated shell. A plain identity
+            // removal drops the whole page on frame one, leaving an empty shell.
+            // Close the gap under the header on the same spring as the clip.
+            return .asymmetric(insertion: .identity, removal: .offset(y: -Self.drawerSpacing))
+        }
+        return .scale(scale: 0.8, anchor: .top)
+            .combined(with: .opacity)
+            .animation(.smooth(duration: 0.35 / speed))
     }
 }
 

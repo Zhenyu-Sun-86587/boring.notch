@@ -298,7 +298,6 @@ struct ContentView: View {
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 let mainLayout = notchLayout(surfaceSize: target, motion: motion)
-                    .modifier(PageAppearance(open: open))
                     .frame(alignment: .top)
                     .fixedSize(horizontal: vm.notchState == .closed,
                                vertical: vm.notchState == .closed || nativeCompactIsOpen)
@@ -535,7 +534,7 @@ struct ContentView: View {
     private func notchLayout(surfaceSize: CGSize, motion: NotchMotion) -> some View {
         let drawerWidth = max(1, surfaceSize.width - 2 * (openedInsets.top + 12))
         let headerHeight = max(38, displayClosedNotchHeight)
-        let drawerSpacing: CGFloat = 8
+        let drawerSpacing = NotchMotion.drawerSpacing
         let drawerHeight = max(1, surfaceSize.height - headerHeight - drawerSpacing - 12)
         @Bindable var dropInteraction = vm.dropInteraction
 
@@ -717,7 +716,7 @@ struct ContentView: View {
                         )
                     }
                 }
-                .transition(motion.page)
+                .transition(motion.page(isDrawer: workspaceSelected))
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)
                 .opacity(gestureProgress != 0 ? 1.0 - min(abs(gestureProgress) * 0.1, 0.3) : 1.0)

@@ -103,7 +103,7 @@ private struct ComponentPage: View {
             IslandPageContainer(selection: coordinator.currentView, drawerWidth: isDrawer ? state.size.width - 48 : nil) { tab in
                 page(tab)
             }
-            .transition(motion.page)
+            .transition(motion.page(isDrawer: isDrawer))
             #endif
         }
         .padding(.horizontal, 24)
@@ -170,7 +170,7 @@ private struct ComponentPage: View {
         if [0, 1, 2, 4, 8, 15].contains(tick) || settled, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: bitmap)
             // Each page has its own saturated color. Calibrate on this display after settling.
-            // The incoming page can fade over black but must never mix with its predecessor.
+            // A tab change should immediately show the selected page at full contrast.
             let x = bitmap.pixelsWide / 2
             let y = Int(65 * CGFloat(bitmap.pixelsHigh) / host.bounds.height)
             if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
@@ -197,10 +197,9 @@ private struct ComponentPage: View {
             let peak = max(expected.x, expected.y, expected.z)
             try requireComponent(peak > 0.5, "Missing settled color for \(sample.tab)")
             let intensity = max(sample.value.x, sample.value.y, sample.value.z) / peak
-            let canFade = sample.tick < 15 && !["settle", "shelf", "clipboard", "same-page-payload"].contains(sample.phase)
-            let difference = sample.value - expected * (canFade ? intensity : 1)
+            let difference = sample.value - expected
             let error = max(abs(difference.x), abs(difference.y), abs(difference.z))
-            if intensity < 0.30 || intensity > 1.04 || error > 0.04 {
+            if intensity < 0.96 || intensity > 1.04 || error > 0.04 {
                 paintedGhosts += 1
                 if paintedGhosts <= 8 { print("PAINTED_GHOST \(sample.phase) tick=\(sample.tick) target=\(sample.tab.rawValue) intensity=\(intensity) maxRGBError=\(error)") }
             }

@@ -83,7 +83,8 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
     weak var contentView: NSView?
     static let pageChecks = ["open-hermes", "open-clipboard", "tab-hermes", "tab-clipboard",
                              "switch-closed-hermes", "switch-closed-clipboard", "no-animation"]
-    var pageWidths: [String: [Int]] = [:]
+    static let closingChecks = ["paste-close", "close-complete"]
+    var pageSamples: [String: [(width: Int, intensity: CGFloat, height: CGFloat)]] = [:]
     var requests: [(phase: String, size: CGSize)] = []
     var layouts = 0
     var displayCycleLayouts = 0
@@ -154,22 +155,25 @@ extension NSScreen { static func screen(withUUID _: String) -> NSScreen? { main 
             let pixelY = max(0, min(image.pixelsHigh - 1, Int(y * scaleY)))
             return image.colorAt(x: pixelX, y: pixelY)?.alphaComponent ?? -1
         }
-        // A fixed 100 pt bar inside the page separates the rendered transform from
-        // the text layout width. Scan in points, relative to the marker's fading peak.
-        if shell.height > 60 && Self.pageChecks.contains(phase) {
-            let radius = min(300, Int(shell.width / 2))
-            let profile = (-radius...radius).compactMap { offset in
-                image.colorAt(x: Int((shell.midX + CGFloat(offset)) * scaleX),
-                              y: Int((top + 50) * scaleY))?.usingColorSpace(.sRGB)
-            }.map { $0.greenComponent - $0.redComponent }
-            if let peak = profile.max(), peak > 0.01 {
-                let painted = profile.indices.filter { profile[$0] > peak * 0.5 }
-                if let left = painted.first, let right = painted.last {
-                    let offset = CGFloat(left + right) / 2 - CGFloat(radius)
-                    try requireWorkspace(abs(offset) <= 1, "Page slid horizontally in \(phase): \(offset) pt")
-                }
-                pageWidths[phase, default: []].append(painted.count)
+        // The marker is 100 pt wide. During removal it can travel only through
+        // the header gap. Measure its color separately so a full-width fade fails too.
+        let closing = Self.closingChecks.contains(phase)
+        if shell.height > 60 && (Self.pageChecks.contains(phase) || closing) {
+            func green(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+                guard let color = image.colorAt(x: Int(x * scaleX), y: Int((top + y) * scaleY))?
+                    .usingColorSpace(.sRGB) else { return 0 }
+                return color.greenComponent - color.redComponent
             }
+            let row = (39...53).max { green(shell.midX, CGFloat($0)) < green(shell.midX, CGFloat($1)) }!
+            let radius = min(150, Int(shell.width / 2))
+            let profile = (-radius...radius).map { green(shell.midX + CGFloat($0), CGFloat(row)) }
+            let peak = profile.max() ?? 0
+            let painted = profile.indices.filter { profile[$0] > max(0.01, peak * 0.5) }
+            if let left = painted.first, let right = painted.last {
+                let offset = CGFloat(left + right) / 2 - CGFloat(radius)
+                try requireWorkspace(abs(offset) <= 1, "Page slid horizontally in \(phase): \(offset) pt")
+            }
+            pageSamples[phase, default: []].append((painted.count, peak, shell.height))
         }
         // Unlike a coordinate-only assertion, these inspect the composed shell. An independent
         // page fade, ghost background or stale shadow can have perfect NSView bounds and fail here.
@@ -276,7 +280,7 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
         let motion = NotchMotion(enabled: state.animated, speed: 1)
         let drawer = state.tab == 2 || state.tab == 3
         ZStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: NotchMotion.drawerSpacing) {
               if state.open {
                 HStack { Text("Home   Shelf   Hermes   Clipboard"); Spacer() }.frame(height: 38)
                 IslandPageContainer(selection: state.tab, drawerWidth: drawer ? state.target.width : nil) { tab in
@@ -320,12 +324,11 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                         VStack { Text(state.tab == 0 ? "Home fixture" : "Shelf fixture"); Spacer() }
                     }
                 }
-                .transition(motion.page)
+                .transition(motion.page(isDrawer: drawer))
               } else {
                   Color.gray.opacity(0.2).frame(width: 193, height: 38)
               }
             }
-            .modifier(PageAppearance(open: state.open))
             .fixedSize(horizontal: !state.open, vertical: !state.open || state.tab == 4)
             .background {
                 // updateNSView can precede the AppKit frame write. Give each page its
@@ -585,13 +588,17 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
         try requireWorkspace(intermediate.count >= 3 && (heights.max() ?? 0) <= limit,
                              "Drawer jumped or bounced past its destination during \(phase): \(heights.prefix(18))")
     }
-    for phase in WorkspaceMetrics.pageChecks {
-        let widths = metrics.pageWidths[phase] ?? []
-        let intermediate = widths.contains { (78...97).contains($0) }
-        try requireWorkspace(widths.count >= 2 && abs((widths.last ?? 0) - 100) <= 1 &&
-            (phase == "no-animation" ? widths.allSatisfy { abs($0 - 100) <= 1 } : intermediate),
-            "Unexpected top-anchored page motion in \(phase): \(widths)")
-        print("PASS top-anchored page \(phase): \(widths) pt")
+    // Calibrate with a settled frame on the same display, including when animations are off.
+    let reference = metrics.pageSamples["no-animation"]?.last?.intensity ?? 0
+    try requireWorkspace(reference > 0.1, "Missing settled page marker")
+    for phase in WorkspaceMetrics.pageChecks + WorkspaceMetrics.closingChecks {
+        let samples = metrics.pageSamples[phase] ?? []
+        let widths = samples.map(\.width)
+        let hasMotion = phase == "no-animation" || samples.contains { $0.height < 419 }
+        try requireWorkspace(samples.count >= 2 && hasMotion && samples.allSatisfy {
+            abs($0.width - 100) <= 1 && abs($0.intensity - reference) <= reference * 0.05
+        }, "Drawer content zoomed, faded or disappeared in \(phase): \(samples)")
+        print("PASS top-anchored page \(phase): \(widths) pt, full contrast")
     }
     for phase in ["open-hermes", "open-clipboard", "compact-hermes", "wide"] {
         let widths = metrics.drawerWidths[phase] ?? []
