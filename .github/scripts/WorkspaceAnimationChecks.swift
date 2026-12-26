@@ -284,8 +284,6 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
         ZStack(alignment: .top) {
             VStack(alignment: .leading, spacing: NotchMotion.drawerSpacing) {
                 // Match ContentView: only the header swaps with the closed indicator.
-                // Grouping header and page in one branch gives the tuple a default
-                // opacity transition above the page's explicit transition on macOS 27.0.
                 if state.open {
                     HStack { Text("Home   Shelf   Hermes   Clipboard"); Spacer() }.frame(height: 38)
                 } else {
@@ -460,6 +458,7 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
 }
 
 @MainActor private func runWorkspaceChecks() async throws {
+    print("Animation fixture: Reduce Motion=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion), OS=\(ProcessInfo.processInfo.operatingSystemVersionString)")
     let window = BoringNotchSkyLightWindow()
     let metrics = WorkspaceMetrics(); metrics.window = window
     let state = WorkspaceState()

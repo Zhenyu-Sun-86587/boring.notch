@@ -31,6 +31,8 @@ jobs:
         run: |
           python3 .github/scripts/check_chinese_localization.py
           python3 -m unittest discover -s .github/scripts/tests -q
+      - name: Verify workspace expansion from the notch origin
+        run: python3 .github/scripts/test_workspace_animation.py
       - name: Verify isolated core
         run: |
           swift run --package-path Packages/IslandCore -c release IslandCoreChecks
@@ -88,8 +90,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/test_ordered_window_layout.py 2>&1 | tee build/window-display-cycle-report.txt
-      - name: Verify workspace expansion from the notch origin
-        run: python3 .github/scripts/test_workspace_animation.py
       - name: Verify fitted native bounds for screenshot window detection
         run: BORING_FIT_WINDOW=1 python3 .github/scripts/test_workspace_animation.py
       - name: Verify real tab header and page replacement at different heights

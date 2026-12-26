@@ -33,15 +33,21 @@ struct NotchMotion {
 
     func page(isDrawer: Bool) -> AnyTransition {
         guard enabled else { return .identity }
-        if isDrawer {
-            // Reveal full-size text through the animated shell. A plain identity
-            // removal drops the whole page on frame one, leaving an empty shell.
-            // Close the gap under the header on the same spring as the clip.
-            return .asymmetric(insertion: .identity, removal: .offset(y: -Self.drawerSpacing))
-        }
+        if isDrawer { return AnyTransition(DrawerReveal()) }
         return .scale(scale: 0.8, anchor: .top)
             .combined(with: .opacity)
             .animation(.smooth(duration: 0.35 / speed))
+    }
+}
+
+/// Keep the outgoing page alive while the shell clips it. This is a static
+/// reveal, so SwiftUI must not substitute an opacity transition. Reduced
+/// motion is handled by NotchMotion before either animation is selected.
+private struct DrawerReveal: Transition {
+    static var properties: TransitionProperties { .init(hasMotion: false) }
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.offset(y: phase == .didDisappear ? -NotchMotion.drawerSpacing : 0)
     }
 }
 
