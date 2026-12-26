@@ -49,6 +49,7 @@ struct IslandWindowBridge: NSViewRepresentable {
     var keyboardActivation: String?
     var keyboardReady = true
     var pointerInside = false
+    var hoverFocusHeight: CGFloat = 0
 
     @MainActor
     final class Anchor: NSView, IslandInteractionRegionProviding {
@@ -59,6 +60,7 @@ struct IslandWindowBridge: NSViewRepresentable {
             let keyboardActivation: String?
             let keyboardReady: Bool
             let pointerInside: Bool
+            let hoverFocusHeight: CGFloat
             let viewport: IslandWindowViewport?
         }
         private let ownerID = UUID()
@@ -69,6 +71,7 @@ struct IslandWindowBridge: NSViewRepresentable {
         private weak var previousWindow: NSWindow?
         private var lastDiagnosticSignature: String?
         private var attemptedKeyboardActivation = false
+        private var waitingForHeight = false
         private var explicitKeyboardEntry = false
         private var explicitKeyboardDeadline: TimeInterval = 0
         private var keyboardObserver: NSObjectProtocol?
@@ -76,8 +79,20 @@ struct IslandWindowBridge: NSViewRepresentable {
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+        // The anchor follows the visible shell, even inside a fixed backing window.
+        // Wake once on the actual spring crossing, without a timer or per-frame state writes.
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            if waitingForHeight, let request, bounds.height >= request.hoverFocusHeight {
+                waitingForHeight = false
+                schedule()
+            }
+        }
+
         func receive(size: CGSize, wantsKeyboard: Bool, permitsKeyboardWithoutHover: Bool,
-                     keyboardActivation: String? = nil, keyboardReady: Bool = true, pointerInside: Bool = false, viewport: IslandWindowViewport? = nil) {
+                     keyboardActivation: String? = nil, keyboardReady: Bool = true, pointerInside: Bool = false,
+                     hoverFocusHeight: CGFloat = 0, viewport: IslandWindowViewport? = nil) {
+            waitingForHeight = false
             if !wantsKeyboard, request?.wantsKeyboard == true { explicitKeyboardEntry = false }
             if !wantsKeyboard || request?.wantsKeyboard != true
                 || request?.keyboardActivation != keyboardActivation {
@@ -95,7 +110,8 @@ struct IslandWindowBridge: NSViewRepresentable {
             if viewportOwner !== viewport { viewportOwner?.detach(window ?? previousWindow); viewportOwner = viewport }
             request = Request(size: size, wantsKeyboard: wantsKeyboard,
                               permitsKeyboardWithoutHover: permitsKeyboardWithoutHover,
-                              keyboardActivation: keyboardActivation, keyboardReady: keyboardReady, pointerInside: pointerInside, viewport: viewport)
+                              keyboardActivation: keyboardActivation, keyboardReady: keyboardReady, pointerInside: pointerInside,
+                              hoverFocusHeight: hoverFocusHeight, viewport: viewport)
             schedule()
         }
 
@@ -190,9 +206,13 @@ struct IslandWindowBridge: NSViewRepresentable {
                 // Admission happens once per explicit opening/tab/session. A
                 // streamed answer or layout update must not steal key status
                 // back from Settings, a permission alert or another app.
-                if !attemptedKeyboardActivation
-                    && ((explicitKeyboardEntry && ProcessInfo.processInfo.systemUptime < explicitKeyboardDeadline)
-                        || request.permitsKeyboardWithoutHover || request.pointerInside) {
+                let immediate = request.permitsKeyboardWithoutHover
+                    || (explicitKeyboardEntry && ProcessInfo.processInfo.systemUptime < explicitKeyboardDeadline)
+                if !attemptedKeyboardActivation && (immediate || request.pointerInside) {
+                    if !immediate && !panel.isKeyWindow && bounds.height < request.hoverFocusHeight {
+                        waitingForHeight = true
+                        return
+                    }
                     attemptedKeyboardActivation = true
                     explicitKeyboardEntry = false
                     panel.islandKeyboardOwner = ownerID
@@ -217,6 +237,7 @@ struct IslandWindowBridge: NSViewRepresentable {
             pending = nil
             viewportOwner?.detach(window ?? previousWindow); viewportOwner = nil
             request = nil
+            waitingForHeight = false
             explicitKeyboardEntry = false
             if let keyboardObserver { NotificationCenter.default.removeObserver(keyboardObserver) }
             if let competingKeyboardObserver { NotificationCenter.default.removeObserver(competingKeyboardObserver) }
@@ -242,7 +263,8 @@ struct IslandWindowBridge: NSViewRepresentable {
     func updateNSView(_ view: Anchor, context: Context) {
         view.receive(size: size, wantsKeyboard: wantsKeyboard,
                      permitsKeyboardWithoutHover: permitsKeyboardWithoutHover,
-                     keyboardActivation: keyboardActivation, keyboardReady: keyboardReady, pointerInside: pointerInside, viewport: viewport)
+                     keyboardActivation: keyboardActivation, keyboardReady: keyboardReady, pointerInside: pointerInside,
+                     hoverFocusHeight: hoverFocusHeight, viewport: viewport)
     }
     static func dismantleNSView(_ view: Anchor, coordinator: ()) { view.invalidate() }
 }

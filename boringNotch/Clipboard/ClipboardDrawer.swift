@@ -3,6 +3,7 @@ import IslandCore
 import SwiftUI
 
 struct ClipboardDrawer: View {
+    let drawerHeight: CGFloat
     @ObservedObject private var store = ClipboardStore.shared
     @ObservedObject private var presentation = ClipboardPresentation.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -114,6 +115,7 @@ struct ClipboardDrawer: View {
                         }
                     }
                 }
+                .modifier(DrawerScrollViewport(drawerHeight: drawerHeight))
             }
             if let message = store.message {
                 HStack(alignment: .top) {
@@ -137,6 +139,7 @@ struct ClipboardDrawer: View {
             .buttonStyle(.plain)
         }
         .padding(.bottom, 8)
+        .coordinateSpace(name: DrawerScrollViewport.space)
         .focusable()
         .focusEffectDisabled()
         // Keep one keyboard handler on the drawer: buttons and row clicks must not disable navigation.

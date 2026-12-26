@@ -4,6 +4,7 @@ import Textual
 import IslandCore
 
 struct HermesDrawer: View {
+    let drawerHeight: CGFloat
     @EnvironmentObject private var vm: BoringViewModel
     @ObservedObject private var store = HermesStore.shared
     @ObservedObject private var shelf = ShelfStateViewModel.shared
@@ -51,6 +52,7 @@ struct HermesDrawer: View {
                     if let id { scroll.scrollTo(id, anchor: .bottom) }
                 }
             }
+            .modifier(DrawerScrollViewport(drawerHeight: drawerHeight))
             if !store.attachments.isEmpty || !shelfFiles.isEmpty || (store.includesNote && surface.hasFile) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
@@ -134,6 +136,7 @@ struct HermesDrawer: View {
             .font(.caption).buttonStyle(.plain).foregroundStyle(.secondary)
         }
         .padding(.bottom, 8)
+        .coordinateSpace(name: DrawerScrollViewport.space)
         .background(HermesInputFocusObserver(enabled: shouldFocusInput, activation: vm.inputSessionID, isCurrent: { shouldFocusInput }) { focused in
             if inputFocused != focused { inputFocused = focused }
         })

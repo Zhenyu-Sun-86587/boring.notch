@@ -218,6 +218,35 @@ extension NSScreen {
     try check(window.focusRequests == beforeHover + 1 && window.isKeyWindow,
         "Actual hover failed admission without a global pointer match")
     print("PASS pointer focus admission: actual window hover after delayed target capture; no global pointer or application activation")
+    let beforeSpring = window.focusRequests
+    func openDrawer(_ session: String, shortcut: Bool = false) {
+        window.fixtureLosesKey()
+        old.setFrameSize(CGSize(width: 640, height: 80))
+        old.receive(size: CGSize(width: 640, height: 440), wantsKeyboard: true,
+                    permitsKeyboardWithoutHover: shortcut, keyboardActivation: session,
+                    pointerInside: !shortcut, hoverFocusHeight: 395)
+    }
+    openDrawer("spring")
+    try await pump([window])
+    try check(window.focusRequests == beforeSpring, "Hover stole focus in the fast part of the spring")
+    old.setFrameSize(CGSize(width: 640, height: 396))
+    try await pump([window])
+    try check(window.focusRequests == beforeSpring + 1 && window.isKeyWindow, "Settling hover lost focus")
+    openDrawer("interrupted")
+    try await pump([window])
+    old.receive(size: CGSize(width: 640, height: 440), wantsKeyboard: false, permitsKeyboardWithoutHover: false)
+    old.setFrameSize(CGSize(width: 640, height: 420))
+    try await pump([window])
+    try check(window.focusRequests == beforeSpring + 1, "An interrupted hover acquired focus after close")
+    openDrawer("shortcut", shortcut: true)
+    try await pump([window])
+    try check(window.focusRequests == beforeSpring + 2 && window.isKeyWindow, "Shortcut waited for hover animation")
+    openDrawer("click")
+    try await pump([window])
+    IslandWindowBridge.requestKeyboardFocus(in: window)
+    try await pump([window])
+    try check(window.focusRequests == beforeSpring + 3 && window.isKeyWindow, "Click waited for hover animation")
+    print("PASS hover focus tracks visible height, interrupted opening cancels, shortcut and click remain immediate")
     let previousOwner = window.islandKeyboardOwner
     new.receive(size: CGSize(width: 640, height: 440), wantsKeyboard: true, permitsKeyboardWithoutHover: true)
     old.invalidate()

@@ -13,6 +13,28 @@ import KeyboardShortcuts
 import SwiftUI
 import SwiftUIIntrospect
 
+/// Clipboard history and focus capture publish independently of shell layout.
+/// Only the bridge needs to observe them when the drawer isn't on screen.
+private struct WorkspaceWindowBridge: View {
+    @ObservedObject private var clipboard = ClipboardStore.shared
+    @ObservedObject private var presentation = ClipboardPresentation.shared
+    let size: CGSize
+    let screenUUID: String?
+    let inputSessionID: UUID
+    let clipboardSelected: Bool
+    let wantsKeyboard: Bool
+    let pointerInside: Bool
+    let hoverFocusHeight: CGFloat
+
+    var body: some View {
+        IslandWindowBridge(size: size, wantsKeyboard: wantsKeyboard,
+            permitsKeyboardWithoutHover: clipboard.keyboardSessionActive && presentation.keyboardScreenUUID == screenUUID,
+            keyboardActivation: clipboardSelected ? clipboard.sessionID.uuidString : "hermes-\(inputSessionID)",
+            keyboardReady: presentation.keyboardTargetReady, pointerInside: pointerInside,
+            hoverFocusHeight: hoverFocusHeight)
+    }
+}
+
 @MainActor
 struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,8 +48,7 @@ struct ContentView: View {
     /// Which entry of the closed-notch activity stack is on top.
     @State private var activityIndex: Int = 0
     @ObservedObject private var hermes = HermesStore.shared
-    @ObservedObject private var clipboard = ClipboardStore.shared
-    @ObservedObject private var clipboardPresentation = ClipboardPresentation.shared
+    private let clipboardPresentation = ClipboardPresentation.shared
     @AppStorage("island.hermesWidth") private var hermesWidth = 640.0
     @AppStorage("island.hermesWideWidth") private var hermesWideWidth = 920.0
 
@@ -59,7 +80,7 @@ struct ContentView: View {
     private let nowPlayingFallbackNoticeWidth: CGFloat = 330
     /// Matches the popovers' dismiss delay; long enough to reach a control
     /// inside the panel without closing under the pointer.
-    private let hoverExitDelayMilliseconds = 350
+    private var hoverExitDelayMilliseconds: Int { workspaceIsOpen ? 150 : 350 }
 
     // MARK: - Corner Radius Scaling
     private var cornerRadiusScaleFactor: CGFloat? {
@@ -276,7 +297,7 @@ struct ContentView: View {
 
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
-                let mainLayout = notchLayout(surfaceWidth: target.width, motion: motion)
+                let mainLayout = notchLayout(surfaceSize: target, motion: motion)
                     .modifier(PageAppearance(open: open))
                     .frame(alignment: .top)
                     .fixedSize(horizontal: vm.notchState == .closed,
@@ -305,12 +326,9 @@ struct ContentView: View {
                         bottomCornerRadius: bottomCornerRadius,
                         shadowOpacity: ((vm.notchState == .open || isHovering) && Defaults[.enableShadow]) ? 0.7 : 0
                     ) { canvasSize in
-                        IslandWindowBridge(size: canvasSize,
-                            wantsKeyboard: workspaceIsOpen,
-                            permitsKeyboardWithoutHover: clipboard.keyboardSessionActive && clipboardPresentation.keyboardScreenUUID == vm.screenUUID,
-                            keyboardActivation: coordinator.currentView == .clipboard ? clipboard.sessionID.uuidString : "hermes-\(vm.inputSessionID)",
-                            keyboardReady: clipboardPresentation.keyboardTargetReady,
-                            pointerInside: pointerInsideSurface)
+                        WorkspaceWindowBridge(size: canvasSize, screenUUID: vm.screenUUID, inputSessionID: vm.inputSessionID,
+                            clipboardSelected: coordinator.currentView == .clipboard, wantsKeyboard: workspaceIsOpen,
+                            pointerInside: pointerInsideSurface, hoverFocusHeight: workspaceIsOpen ? target.height * 0.94 : 0)
                     })
                           .overlay(alignment: .top) {
                               displayClosedNotchHeight.isZero && vm.notchState == .closed ? nil
@@ -514,11 +532,14 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func notchLayout(surfaceWidth: CGFloat, motion: NotchMotion) -> some View {
-        let drawerWidth = max(1, surfaceWidth - 2 * (openedInsets.top + 12))
+    private func notchLayout(surfaceSize: CGSize, motion: NotchMotion) -> some View {
+        let drawerWidth = max(1, surfaceSize.width - 2 * (openedInsets.top + 12))
+        let headerHeight = max(38, displayClosedNotchHeight)
+        let drawerSpacing: CGFloat = 8
+        let drawerHeight = max(1, surfaceSize.height - headerHeight - drawerSpacing - 12)
         @Bindable var dropInteraction = vm.dropInteraction
 
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: workspaceIsOpen ? drawerSpacing : nil) {
             VStack(alignment: .leading) {
                 if coordinator.helloAnimationRunning {
                     Spacer()
@@ -597,7 +618,7 @@ struct ContentView: View {
                                        .frame(height: 30)
                                        .padding(.top, vm.hasNotch ? displayClosedNotchHeight : 0)
                                } else {
-                                   BoringHeader().frame(height: max(38, displayClosedNotchHeight))
+                                   BoringHeader().frame(height: headerHeight)
                                }
                            }
                                .opacity(gestureProgress != 0 ? 1.0 - min(abs(gestureProgress) * 0.1, 0.3) : 1.0)
@@ -662,9 +683,9 @@ struct ContentView: View {
                             NotificationExpandedView(notification: notification)
                         }
                     case .tab(.clipboard):
-                        ClipboardDrawer()
+                        ClipboardDrawer(drawerHeight: drawerHeight)
                     case .tab(.hermes):
-                        HermesDrawer()
+                        HermesDrawer(drawerHeight: drawerHeight)
                     case .compact:
                         // Player only — no tab switching, so currentView is
                         // ignored here rather than offering a shelf the

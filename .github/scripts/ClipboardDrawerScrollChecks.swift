@@ -100,7 +100,7 @@ class BoringNotchSkyLightWindow: NSPanel {
         window.isReleasedWhenClosed = false
         window.ignoresMouseEvents = true
         window.animationBehavior = .none
-        window.contentView = NSHostingView(rootView: ClipboardDrawer().padding(12).environment(\.colorScheme, .dark))
+        window.contentView = NSHostingView(rootView: ClipboardDrawer(drawerHeight: 396).padding(12).environment(\.colorScheme, .dark))
         guard !NSScreen.screens.contains(where: { $0.frame.intersects(window.frame) }) else { fatalError("Fixture must stay offscreen") }
         window.orderFrontRegardless()
         defer { window.orderOut(nil); window.contentView = nil; window.close() }

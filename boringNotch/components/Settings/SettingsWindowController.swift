@@ -24,8 +24,6 @@ class SettingsWindowController: NSWindowController {
         )
 
         super.init(window: window)
-
-        setupWindow()
     }
 
     required init?(coder: NSCoder) {
@@ -34,13 +32,12 @@ class SettingsWindowController: NSWindowController {
 
     func setUpdaterController(_ controller: SPUStandardUpdaterController) {
         self.updaterController = controller
-        // Recreate the content view with the proper updater controller
-        setupWindow()
+        if window?.isVisible == true { setupWindow() }
     }
 
     func setCamera(_ camera: CameraModel) {
         self.camera = camera
-        setupWindow()
+        if window?.isVisible == true { setupWindow() }
     }
 
     private func setupWindow() {
@@ -78,6 +75,8 @@ class SettingsWindowController: NSWindowController {
     }
 
     func showWindow() {
+        // Keep the hidden settings graph out of notch focus and layout transactions.
+        if !(window?.contentView is NSHostingView<SettingsView>) { setupWindow() }
         // Set app to regular mode first
         NSApp.setActivationPolicy(.regular)
 
@@ -119,6 +118,7 @@ class SettingsWindowController: NSWindowController {
 extension SettingsWindowController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         relinquishFocus()
+        window?.contentView = nil
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

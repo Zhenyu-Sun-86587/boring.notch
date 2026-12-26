@@ -39,14 +39,16 @@ struct AppLanguage: RawRepresentable, Hashable, Identifiable, Defaults.Serializa
         self.rawValue = rawValue
     }
 
-    static var allCases: [AppLanguage] {
+    // The bundle's localization files are immutable until the next launch.
+    // Parsing them on each settings update also stalls unrelated key-window changes.
+    static let allCases: [AppLanguage] = {
         let languages = Bundle.main.localizations
             .filter(isSelectableLocalization)
             .map(AppLanguage.init(rawValue:))
             .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
 
         return [.system] + languages
-    }
+    }()
 
     var displayName: String {
         if self == .system {

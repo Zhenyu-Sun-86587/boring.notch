@@ -15,7 +15,7 @@ struct GeneralSettings: View {
         return (uuid, screen.localizedName)
     }
     @State private var showLanguageRestartAlert = false
-    @ObservedObject var coordinator = BoringViewCoordinator.shared
+    @AppStorage("preferred_screen_uuid") private var preferredScreenUUID: String?
 
     @Default(.appLanguage) var appLanguage
     @Default(.displayMode) var displayMode
@@ -53,7 +53,10 @@ struct GeneralSettings: View {
                     }
                 }
 
-                Picker("Preferred display", selection: $coordinator.preferredScreenUUID) {
+                Picker("Preferred display", selection: Binding(
+                    get: { preferredScreenUUID },
+                    set: { BoringViewCoordinator.shared.preferredScreenUUID = $0 }
+                )) {
                     ForEach(screens, id: \.uuid) { screen in
                         Text(screen.name).tag(screen.uuid as String?)
                     }

@@ -289,10 +289,12 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                                     }
                                 }
                             }
+                            .modifier(DrawerScrollViewport(drawerHeight: state.target.height - 46))
                             TextField("Prompt fixture", text: .constant(""))
                                 .background(FrameReader(name: "footer", metrics: metrics))
                         }
                         .padding(.top, 10)
+                        .coordinateSpace(name: DrawerScrollViewport.space)
                         .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
                         .background(FrameReader(name: "drawer", metrics: metrics))
                     } else if tab == 3 {
@@ -305,8 +307,10 @@ private struct WorkspaceRequestProbe: NSViewRepresentable {
                                     }
                                 }
                             }
+                            .modifier(DrawerScrollViewport(drawerHeight: state.target.height - 46))
                         }
                         .padding(.top, 10)
+                        .coordinateSpace(name: DrawerScrollViewport.space)
                         .overlay(alignment: .top) { Color.green.frame(width: 100, height: 8) }
                         .background(FrameReader(name: "drawer", metrics: metrics))
                     } else if tab == 4 {

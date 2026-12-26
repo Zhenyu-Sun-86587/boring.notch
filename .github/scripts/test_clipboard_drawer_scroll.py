@@ -36,6 +36,7 @@ with tempfile.TemporaryDirectory(prefix="boring-drawer-scroll-") as temporary:
         "-lIslandCore", "-Xlinker", "-rpath", "-Xlinker", temporary,
         str(drawer), str(root / "Shared/InteractionDiagnostics.swift"), str(root / "Shared/InteractionDiagnosticContext.swift"),
         str(root / "boringNotch/Hermes/HermesInputFocusObserver.swift"),
+        str(root / "boringNotch/Hermes/DrawerScrollViewport.swift"),
         str(root / ".github/scripts/ClipboardDrawerScrollChecks.swift"),
         "-o", str(executable)], check=True, timeout=120)
     subprocess.run([str(executable)], check=True, timeout=35)
