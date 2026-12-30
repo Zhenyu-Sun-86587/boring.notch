@@ -67,13 +67,16 @@ private actor SubmissionClient: HermesStreaming {
     }
     private var pending: [Int: AsyncThrowingStream<Event, any Error>.Continuation] = [:]
     private(set) var requests: [[ChatMessage]] = []
+    private(set) var sessionIDs: [String] = []
     var count: Int { requests.count }
     var activeCount: Int { pending.count }
+    func sessionID(at index: Int) -> String { sessionIDs[index] }
 
     func stream(configuration: HermesConfiguration, messages: [ChatMessage],
                 onDelta: @Sendable (String) async throws -> Void) async throws {
         let index = requests.count
         requests.append(messages)
+        sessionIDs.append(configuration.sessionID)
         let (stream, continuation) = AsyncThrowingStream<Event, any Error>.makeStream()
         pending[index] = continuation
         defer { pending.removeValue(forKey: index) }
@@ -459,6 +462,12 @@ private actor SubmissionClient: HermesStreaming {
             store.send()
             try await eventually { await client.count == index + 1 }
             let messages = await client.requests[index]
+            let requestSessionID = await client.sessionID(at: index)
+            try require(!requestSessionID.isEmpty, "Hermes request did not carry a session ID")
+            if index > 0 {
+                let firstSessionID = await client.sessionID(at: 0)
+                try require(requestSessionID == firstSessionID, "Hermes continuation started a second server session")
+            }
             try require(messages.count == min(index, 5) * 2 + 1,
                         "Context did not retain five complete exchanges (ten messages) plus current question")
             try require(messages.first?.parts.first?.text == "问题\(max(0, index - 5))",

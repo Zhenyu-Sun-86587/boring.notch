@@ -1,5 +1,4 @@
 import AppKit
-import Security
 import SwiftUI
 import IslandCore
 
@@ -14,8 +13,8 @@ enum IslandSettings {
         let endpoint = try ServiceURL.parse(string("hermesURL"))
         let model = string("model").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty else { throw IslandError.configuration("请先在设置中填写 Hermes 模型名称。") }
-        let configuration = HermesConfiguration(endpoint: endpoint, model: model, apiKey: try IslandKeychain.read("hermesKey"),
-            accessClientID: string("hermesAccessID"), accessClientSecret: try IslandKeychain.read("hermesAccessSecret"),
+        let configuration = HermesConfiguration(endpoint: endpoint, model: model, apiKey: string("hermesKey"),
+            accessClientID: string("hermesAccessID"), accessClientSecret: string("hermesAccessSecret"),
             extraHeaders: try customHeaders())
         _ = try HermesRequestHeaders.validated(apiKey: configuration.apiKey,
             accessClientID: configuration.accessClientID, accessClientSecret: configuration.accessClientSecret,
@@ -23,44 +22,12 @@ enum IslandSettings {
         return configuration
     }
     static func customHeaders() throws -> [HermesHeader] {
-        let saved = try IslandKeychain.read("hermesHeaders")
+        let saved = string("hermesHeaders")
         guard !saved.isEmpty else { return [] }
         guard let data = saved.data(using: .utf8), let headers = try? JSONDecoder().decode([HermesHeader].self, from: data) else {
             throw IslandError.configuration("无法读取自定义请求头，请重新配置。")
         }
         return headers
-    }
-}
-
-enum IslandKeychain {
-    static func query(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "boringNotch") + ".island",
-         kSecAttrAccount as String: account]
-    }
-    static func read(_ account: String) throws -> String {
-        var query = query(account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return "" }
-        guard status == errSecSuccess else { throw IslandError.configuration("无法读取钥匙串：\(status)") }
-        return (result as? Data).flatMap { String(data: $0, encoding: .utf8) } ?? ""
-    }
-    static func write(_ value: String, account: String) throws {
-        let query = query(account)
-        if value.isEmpty {
-            let status = SecItemDelete(query as CFDictionary)
-            guard [errSecSuccess, errSecItemNotFound].contains(status) else { throw IslandError.configuration("无法删除钥匙串条目：\(status)") }
-            return
-        }
-        let attributes = [kSecValueData as String: Data(value.utf8)]
-        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            status = SecItemAdd(query.merging(attributes, uniquingKeysWith: { _, new in new }) as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw IslandError.configuration("无法保存钥匙串：\(status)") }
     }
 }
 
@@ -79,7 +46,6 @@ struct IslandSettingsView: View {
     @State private var accessSecret = ""
     @State private var extraHeaders: [EditableHermesHeader] = []
     @State private var message: String?
-    @State private var secretsLoaded = false
     @ObservedObject private var surface = SurfaceAccess.shared
 
     var body: some View {
@@ -106,7 +72,7 @@ struct IslandSettingsView: View {
                     .disabled(extraHeaders.count >= 32)
             }
             Section {
-                Button("保存配置") { save() }.disabled(!secretsLoaded)
+                Button("保存配置") { save() }
                 if let message { Text(message).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
             }
             Section("本地便签") {
@@ -129,12 +95,9 @@ struct IslandSettingsView: View {
         .formStyle(.grouped)
         .navigationTitle("Hermes")
         .onAppear {
-            do {
-                hermesKey = try IslandKeychain.read("hermesKey")
-                accessSecret = try IslandKeychain.read("hermesAccessSecret")
-                extraHeaders = try IslandSettings.customHeaders().map { EditableHermesHeader(name: $0.name, value: $0.value) }
-                secretsLoaded = true
-            } catch { message = error.localizedDescription }
+            hermesKey = IslandSettings.string("hermesKey")
+            accessSecret = IslandSettings.string("hermesAccessSecret")
+            extraHeaders = (try? IslandSettings.customHeaders()).map { $0.map { EditableHermesHeader(name: $0.name, value: $0.value) } } ?? []
         }
     }
     private func save() {
@@ -148,10 +111,9 @@ struct IslandSettingsView: View {
             guard let savedHeaders = String(data: headerData, encoding: .utf8) else {
                 throw IslandError.configuration("无法保存自定义请求头。")
             }
-            try IslandKeychain.write(hermesKey, account: "hermesKey")
-            try IslandKeychain.write(accessSecret, account: "hermesAccessSecret")
-            try IslandKeychain.write(headers.isEmpty ? "" : savedHeaders, account: "hermesHeaders")
-            for (key, value) in ["hermesURL": hermesURL, "model": model, "hermesAccessID": accessID] {
+            for (key, value) in ["hermesURL": hermesURL, "model": model, "hermesAccessID": accessID,
+                                 "hermesKey": hermesKey, "hermesAccessSecret": accessSecret,
+                                 "hermesHeaders": headers.isEmpty ? "" : savedHeaders] {
                 UserDefaults.standard.set(value.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "island." + key)
             }
             NotificationCenter.default.post(name: .islandConfigurationChanged, object: nil)

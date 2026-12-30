@@ -56,6 +56,11 @@ final class HermesStore: ObservableObject {
     private var dropID = UUID()
     private var visible: Set<String> = []
     private var generationID = UUID()
+    // One stable server-side session per local Hermes conversation. The request
+    // still carries the bounded local transcript, while this ID prevents the
+    // gateway from deriving a new session when the five-turn window changes.
+    private var hermesSessionID = UUID().uuidString
+    private var hermesSessionConfigurationKey = ""
     init(client: any HermesStreaming = HermesClient(), idleExpirationDelay: Duration = .seconds(900),
          shelfAttachments: @escaping @MainActor (Set<UUID>) throws -> [StagedAttachment] = { try ShelfStateViewModel.shared.hermesAttachments(including: $0) },
          clipboardPayload: @escaping @Sendable (String) async throws -> ClipboardPayload = { try await ClipboardStore.shared.contextPayload(id: $0) },
@@ -109,6 +114,8 @@ final class HermesStore: ObservableObject {
     func clear() {
         dropID = UUID()
         stop(); transcript.clear(); turns = []; answer = ""; input = ""; selectedShelfIDs = []; isWide = false; message = nil
+        hermesSessionID = UUID().uuidString
+        hermesSessionConfigurationKey = ""
         expiration?.cancel(); expiration = nil
         releaseSubmission()
         for attachment in attachments { deleteTemporary(attachment) }
@@ -201,6 +208,7 @@ final class HermesStore: ObservableObject {
         expiration?.cancel(); expiration = nil
         isGenerating = true; isPreparingRequest = true; message = nil
         let id = UUID(); generationID = id
+        let requestConfiguration = sessionConfiguration(configuration)
         generation = Task { [weak self] in
             guard let self else { return }
             var started = false
@@ -215,7 +223,7 @@ final class HermesStore: ObservableObject {
                 let userText = prompt + context + parts.compactMap(\.text).joined()
                 let messages = transcript.messages + [ChatMessage(role: "user", parts: [.text(userText)] + parts.filter { $0.imageURL != nil })]
                 // Validate the complete request while its original draft/attachments are intact.
-                _ = try HermesClient.makeRequest(configuration: configuration, messages: messages)
+                _ = try HermesClient.makeRequest(configuration: requestConfiguration, messages: messages)
                 guard let accepted = try transcript.accept(request: id, prompt: prompt, user: userText, retrying: turnID) else {
                     throw IslandError.configuration("会话已变化，请重新发送。")
                 }
@@ -228,7 +236,7 @@ final class HermesStore: ObservableObject {
                 let stagedIDs = Set(staged.map(\.id))
                 attachments.removeAll { stagedIDs.contains($0.id) }
                 isPreparingRequest = false; started = true
-                try await client.stream(configuration: configuration, messages: messages) { [weak self] delta in
+                try await client.stream(configuration: requestConfiguration, messages: messages) { [weak self] delta in
                     try await self?.receive(delta, id: id)
                 }
                 try Task.checkCancellation()
@@ -257,6 +265,20 @@ final class HermesStore: ObservableObject {
                 scheduleExpirationIfIdle()
             }
         }
+    }
+
+    private func sessionConfiguration(_ configuration: HermesConfiguration) -> HermesConfiguration {
+        let headerIdentity = configuration.extraHeaders
+            .map { $0.name + "=" + $0.value }
+            .joined(separator: "\u{1f}")
+        let identity = [configuration.endpoint.absoluteString, configuration.model,
+                        configuration.apiKey, configuration.accessClientID,
+                        configuration.accessClientSecret, headerIdentity].joined(separator: "\u{1e}")
+        if !hermesSessionConfigurationKey.isEmpty && hermesSessionConfigurationKey != identity {
+            hermesSessionID = UUID().uuidString
+        }
+        hermesSessionConfigurationKey = identity
+        return configuration.withSessionID(hermesSessionID)
     }
     private func releaseSubmission() {
         if let submission = retryableSubmission {

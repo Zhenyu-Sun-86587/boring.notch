@@ -140,11 +140,19 @@ public struct HermesConfiguration: Sendable {
     public let accessClientID: String
     public let accessClientSecret: String
     public let extraHeaders: [HermesHeader]
+    /// Stable for one local conversation. The Hermes gateway uses this header to
+    /// keep successive chat-completion requests in one server-side session.
+    public let sessionID: String
     public init(endpoint: URL, model: String, apiKey: String = "", accessClientID: String = "",
-                accessClientSecret: String = "", extraHeaders: [HermesHeader] = []) {
+                accessClientSecret: String = "", extraHeaders: [HermesHeader] = [], sessionID: String = "") {
         self.endpoint = endpoint; self.model = model; self.apiKey = apiKey
         self.accessClientID = accessClientID; self.accessClientSecret = accessClientSecret
-        self.extraHeaders = extraHeaders
+        self.extraHeaders = extraHeaders; self.sessionID = sessionID
+    }
+
+    public func withSessionID(_ sessionID: String) -> Self {
+        Self(endpoint: endpoint, model: model, apiKey: apiKey, accessClientID: accessClientID,
+             accessClientSecret: accessClientSecret, extraHeaders: extraHeaders, sessionID: sessionID)
     }
 }
 
@@ -166,6 +174,13 @@ public struct HermesClient: HermesStreaming {
         var request = URLRequest(url: configuration.endpoint)
         request.httpMethod = "POST"
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        if !configuration.sessionID.isEmpty {
+            guard configuration.sessionID.utf8.count <= 256,
+                  configuration.sessionID.unicodeScalars.allSatisfy({ $0.value >= 0x21 && $0.value <= 0x7e }) else {
+                throw IslandError.configuration("Hermes 会话标识无效。")
+            }
+            request.setValue(configuration.sessionID, forHTTPHeaderField: "X-Hermes-Session-Id")
+        }
         request.httpBody = try JSONEncoder().encode(Body(model: configuration.model, messages: messages))
         guard (request.httpBody?.count ?? 0) <= 12 * 1_024 * 1_024 else { throw IslandError.limit("请求超过 12 MB，请减少附件。") }
         return request
