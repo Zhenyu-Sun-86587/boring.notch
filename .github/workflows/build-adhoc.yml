@@ -16,7 +16,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: xcode-27
+    # The regular Xcode 27 pool can remain queued during capacity balancing.
+    # Keep the same macOS 27/Xcode 27 toolchain while using the larger arm64 pool.
+    runs-on: xcode-27-xlarge
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
